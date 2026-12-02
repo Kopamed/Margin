@@ -58,6 +58,12 @@ svg.wires circle { opacity: .9; }
 .a pre code { background: none; padding: 0; }
 .a .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; }
 .a .katex { font-size: 1.05em; }
+.more { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.more button {
+  border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 999px;
+  font: inherit; font-size: 11.5px; padding: 2px 8px; cursor: pointer;
+}
+.more button:hover { color: var(--ink); border-color: var(--accent); }
 .err { color: #b3261e; font-size: 13px; }
 .dark .err { color: #ff8a80; }
 .dots::after { content: "…"; animation: blink 1s infinite; }

@@ -8,6 +8,15 @@
 
 A free, open-source Chrome extension for studying with Claude and ChatGPT, built for long derivations where one confusing step shouldn't cost you the whole page.
 
+<p>
+<a href="https://github.com/fakitson/margin/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/fakitson/margin?color=c96442&label=download"></a>
+<a href="https://github.com/fakitson/margin/actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/fakitson/margin/test.yml?label=tests"></a>
+<a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6b665b"></a>
+<a href="https://github.com/fakitson/margin/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/fakitson/margin?style=social"></a>
+</p>
+
+<a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip"><b>⬇ Download for Chrome / Edge</b></a> · <a href="#install">Install in 1 minute</a> · <a href="https://fakitson.github.io/margin/">Website</a>
+
 <img src="docs/demo.gif" alt="Double-clicking a line in a Claude answer, asking 'Where does the minus sign come from?' and getting a short note pinned beside the equation" width="900">
 
 </div>
@@ -23,6 +32,7 @@ Margin works like pen and paper instead:
 - **Double-click any line → ask.** Equations, list items, table rows, code blocks, anything. The line under your mouse is softly highlighted so you know what you'll be asking about.
 - **Short answers, right where you asked.** They land as a note in the margin, wired to the exact line, not as a new wall of text at the bottom.
 - **Branch as much as you want.** Every line gets its own note, every note can take follow-ups. All your trains of thought stay visible on the same page.
+- **One-click follow-ups:** *Simpler*, *More detail*, *Give an example*, or type your own.
 - **Close it or keep it.** A bubble is gone when you close it. Hit 📌 *Keep* and it stays on that line next time you open the chat.
 - **Select a few words** instead of a whole line, and an *Ask about this* chip appears (`Alt+Q` works here too).
 
@@ -113,7 +123,9 @@ The e2e tests load the real extension, serve stand-in chat pages at `https://cla
 - [ ] Export a chat with its notes to Markdown / PDF
 - [ ] Drag notes around freely, canvas style
 
-PRs welcome. If Margin saves you during exam season, a ⭐ helps other students find it.
+PRs welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). If Margin saves you during exam season, a ⭐ helps other students find it, and so does telling your study group:
+
+[Share on X](https://twitter.com/intent/tweet?text=Double-click%20any%20line%20of%20a%20Claude%20or%20ChatGPT%20answer%20to%20ask%20about%20just%20that%20line.%20Free%20extension%20for%20studying%3A&url=https%3A%2F%2Fgithub.com%2Ffakitson%2Fmargin) · [Share on Reddit](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Ffakitson%2Fmargin&title=Margin%3A%20double-click%20a%20line%20of%20a%20Claude%2FChatGPT%20answer%20to%20ask%20about%20just%20that%20line)
 
 ## License
 

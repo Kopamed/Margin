@@ -8,6 +8,7 @@ const __marginMain = () => {
   const COLORS = ["#c96442", "#2f7d6d", "#5b5bd6", "#b5832a", "#b8487a", "#3b7bbf"];
   const LINE_SEL = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, .katex-display, tr";
   const ATOMIC_SEL = "pre, .katex-display, tr, blockquote";
+  const MORE = ["Simpler", "More detail", "Give an example"]; // one-click follow-ups under an answer
   const QUICK = ["Why?", "Where does this come from?", "Explain more simply", "Show this step in detail"];
 
   // ---------- claude.ai adapter (the only DOM knowledge about the host site) ----------
@@ -628,7 +629,7 @@ const __marginMain = () => {
     const link = !IS_GPT && store.sideConvId ? `<a class="icon" href="/chat/${store.sideConvId}" target="_blank" title="Open the side chat on claude.ai">↗</a>` : "";
     card.innerHTML = `
       <div class="quote" title="Click to fold or unfold"><b>${esc(note.turns[0].q)}</b> · ${quoteHtml(note.quote)}</div>
-      <div class="body">${body}${note.error ? `<div class="err">${esc(note.error)} ${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}</div>
+      <div class="body">${body}${!note.busy && !note.error && note.turns[note.turns.length - 1].a ? `<div class="more">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}${note.error ? `<div class="err">${esc(note.error)} ${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}</div>
       <div class="foot">
         <input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/>
         ${link}
@@ -660,6 +661,7 @@ const __marginMain = () => {
       const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
       navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("Couldn't copy."));
     };
+    card.querySelectorAll("[data-more]").forEach((b) => (b.onclick = () => !note.busy && followUp(note, b.dataset.more)));
     const peekBtn = card.querySelector('[data-act="peek"]');
     if (peekBtn)
       peekBtn.onclick = async () => {

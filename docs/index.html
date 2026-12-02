@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Margin: double-click a line, ask Claude or ChatGPT</title>
+<meta name="description" content="Free browser extension for studying with Claude and ChatGPT. Double-click any line of an answer to ask about just that line. A short answer pops up right beside it. Uses your own login.">
+<meta property="og:title" content="Margin: double-click a line, ask about just that line">
+<meta property="og:description" content="Free extension for studying with Claude and ChatGPT. No API key, uses your own login.">
+<meta property="og:image" content="https://fakitson.github.io/margin/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<style>
+  :root { --bg: #faf8f2; --paper: #fffdf8; --ink: #23211c; --muted: #6b665b; --line: #e5dfd1; --accent: #c96442; --accent-ink: #fff; --chip: #f1ece0; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1f1e1c; --paper: #2a2926; --ink: #ece8df; --muted: #a39e93; --line: #3d3a35; --accent: #e08a67; --accent-ink: #1f1e1c; --chip: #34322e; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: inherit; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+  nav { display: flex; align-items: center; gap: 10px; padding: 18px 0; }
+  nav img { width: 30px; height: 30px; }
+  nav b { font-size: 18px; }
+  nav .sp { flex: 1; }
+  nav a { text-decoration: none; color: var(--muted); font-size: 15px; }
+  nav a:hover { color: var(--ink); }
+  .hero { text-align: center; padding: 40px 0 24px; }
+  h1 { font: 600 clamp(32px, 6vw, 56px)/1.08 Georgia, "Times New Roman", serif; letter-spacing: -.02em; margin: 0 0 16px; }
+  h1 em { color: var(--accent); font-style: italic; }
+  .sub { color: var(--muted); font-size: clamp(17px, 2.4vw, 20px); max-width: 620px; margin: 0 auto 28px; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--paper); }
+  .btn.main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn:hover { transform: translateY(-1px); }
+  .small { color: var(--muted); font-size: 14px; margin-top: 12px; }
+  .demo { margin: 36px auto 0; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(40, 30, 10, .14); background: var(--paper); }
+  .demo img { display: block; width: 100%; height: auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 56px 0; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  h2 { font: 600 30px/1.2 Georgia, serif; margin: 0 0 18px; }
+  ol.steps { padding-left: 22px; }
+  ol.steps li { margin: 6px 0; }
+  code { background: var(--chip); padding: 1px 6px; border-radius: 6px; font-size: 14px; }
+  details { border-top: 1px solid var(--line); padding: 14px 0; }
+  details:last-of-type { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin: 8px 0 0; }
+  section { margin: 56px 0; }
+  footer { color: var(--muted); font-size: 14px; padding: 32px 0 48px; border-top: 1px solid var(--line); display: flex; gap: 16px; flex-wrap: wrap; }
+  @media (max-width: 600px) { nav a.hide-sm { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <img src="icon.png" alt=""><b>Margin</b><span class="sp"></span>
+    <a class="hide-sm" href="#install">Install</a>
+    <a class="hide-sm" href="#faq">FAQ</a>
+    <a href="https://github.com/fakitson/margin">GitHub ★</a>
+  </nav>
+
+  <div class="hero">
+    <h1>Stuck on <em>one line</em>?<br>Ask about just that line.</h1>
+    <p class="sub">Double-click any line of a Claude or ChatGPT answer. A short answer pops up right beside it, instead of another wall of text at the bottom of the chat.</p>
+    <div class="cta">
+      <a class="btn main" href="https://github.com/fakitson/margin/releases/latest/download/margin.zip">⬇ Download for Chrome / Edge</a>
+      <a class="btn" href="https://github.com/fakitson/margin">★ Star on GitHub</a>
+    </div>
+    <p class="small">Free and open source · No API key · Works with your own Claude or ChatGPT login</p>
+    <div class="demo"><img src="demo.gif" alt="Double-clicking an equation in a Claude answer, asking where the minus sign comes from, and getting a short answer beside it"></div>
+  </div>
+
+  <div class="grid">
+    <div class="card"><h3>Ask about exactly one line</h3><p>An equation, a step, a list item. No more pasting quotes into the chat box and explaining which line you mean.</p></div>
+    <div class="card"><h3>Short answers, in place</h3><p>Answers land right next to the line, short and to the point. Follow up, make it simpler, or ask for an example in one click.</p></div>
+    <div class="card"><h3>Keep your place</h3><p>Your main chat stays clean. Close a bubble when you're done, or 📌 keep it on the line for next time.</p></div>
+    <div class="card"><h3>Zero setup</h3><p>No account, no key, no server. Margin uses the Claude or ChatGPT login you already have. Math renders properly.</p></div>
+  </div>
+
+  <section id="install">
+    <h2>Install in under a minute</h2>
+    <ol class="steps">
+      <li><a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip">Download <code>margin.zip</code></a> and unzip it.</li>
+      <li>Open <code>chrome://extensions</code> (or <code>edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
+      <li>Click <b>Load unpacked</b> and pick the unzipped folder.</li>
+      <li>Open a chat on <a href="https://claude.ai">claude.ai</a> or <a href="https://chatgpt.com">chatgpt.com</a> and double-click a line.</li>
+    </ol>
+    <p class="small">Firefox: download <a href="https://github.com/fakitson/margin/releases/latest/download/margin-firefox.zip"><code>margin-firefox.zip</code></a> and load it from <code>about:debugging</code> (experimental). Store listings are coming.</p>
+  </section>
+
+  <section id="faq">
+    <h2>Questions</h2>
+    <details><summary>Is it really free? Do I need an API key?</summary><p>Free and open source. No API key: questions go through your normal claude.ai or chatgpt.com login, like typing them yourself, so they count toward your normal usage.</p></details>
+    <details><summary>Where do the answers go?</summary><p>On Claude, into one side chat per conversation in your own history ("✎ Margin notes · …"). On ChatGPT, into a temporary chat that isn't saved. Your main chat is never changed.</p></details>
+    <details><summary>Does my data go anywhere else?</summary><p>No. There's no Margin server. The only other request Margin makes is checking GitHub for a newer version twice a day.</p></details>
+    <details><summary>Why a zip instead of the Chrome Web Store?</summary><p>Store listings take a while. Until then the zip install takes about a minute, and Margin tells you when a new version is out.</p></details>
+    <details><summary>Something doesn't work.</summary><p><a href="https://github.com/fakitson/margin/issues/new">Open an issue</a>. The toolbar popup has a "Report a problem" link that fills in your version for you.</p></details>
+  </section>
+
+  <footer>
+    <span>Margin is MIT licensed and not affiliated with Anthropic or OpenAI.</span>
+    <a href="https://github.com/fakitson/margin">Source on GitHub</a>
+  </footer>
+</div>
+</body>
+</html>

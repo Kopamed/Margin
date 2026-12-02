@@ -1,0 +1,11 @@
+name: Idea
+description: Something that would make studying with Margin better
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Margin to do?
+      description: And what are you studying when you'd use it? Real examples help most.
+    validations:
+      required: true

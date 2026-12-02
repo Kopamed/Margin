@@ -1,0 +1,37 @@
+name: Something doesn't work
+description: Margin doesn't show up, doesn't answer, or looks wrong
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Margin version
+      description: Click Margin's icon in the toolbar; the version is at the top right.
+      placeholder: v0.8.0
+    validations:
+      required: true
+  - type: dropdown
+    id: site
+    attributes:
+      label: Where?
+      options: [claude.ai, chatgpt.com, both]
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      placeholder: Chrome 131 / Edge / Brave / Firefox
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw. The exact text of any error in the bubble helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: debug
+    attributes:
+      label: Debug info (optional)
+      description: If the corner pill says it can't find the answers, click it and paste here. It's page structure only, never your chat text.
+      render: text
