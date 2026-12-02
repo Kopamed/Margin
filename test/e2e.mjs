@@ -1,0 +1,205 @@
+// End-to-end test + demo recorder for Margin.
+// Loads the real extension into Chromium, serves a stand-in chat page at
+// https://claude.ai (intercepted, nothing goes to the internet) and fakes the
+// claude.ai endpoints the extension calls. Run: node test/e2e.mjs [--record]
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ext = path.resolve(here, "..");
+const out = path.join(here, "out");
+fs.mkdirSync(out, { recursive: true });
+const record = process.argv.includes("--record");
+const CONV = "11111111-2222-4333-8444-555555555555";
+
+const ANSWERS = [
+  [/come from|minus|negative|sign/i, "It's the **sign convention**: sagging-positive moment. The piece right of the cut is pulled down by $P$, which bends the beam so its top is in tension (hogging), so the moment is negative.\n\nThe lever arm is $(L - x)$ because that's how far the cut is from the load."],
+  [/why.*zero|C_?1|constants|why\?/i, "Because the wall clamps the beam. At $x = 0$ it can't move ($v(0)=0$) and can't rotate ($v'(0)=0$).\n\nPlug $x=0$ into the slope equation: every term with $x$ vanishes, leaving $C_1 = 0$. Same trick on $v$ gives $C_2 = 0$."],
+  [/simpl|intuit/i, "Think of it as: **bending stiffness resists curvature**. $EI$ large → the beam barely curves. The moment $M(x)$ is how hard the load is trying to bend the beam at each point, biggest at the wall."],
+  [/8|eight|double/i, "Since $\\delta \\propto L^3$: $(2L)^3 = 8L^3$. Length enters three times: once in the lever arm, twice through integrating curvature into deflection."],
+];
+const answerFor = (prompt) => {
+  const q = (prompt.match(/My question about that part: (.*)/) || [null, prompt])[1];
+  for (const [re, a] of ANSWERS) if (re.test(q)) return a;
+  return "Short version: this line follows from the one above it by integrating once with respect to $x$.";
+};
+
+const sse = (text) => {
+  const parts = text.match(/.{1,18}/gs) || [];
+  let s = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { uuid: `a-${Date.now()}` } })}\n\n`;
+  for (const p of parts) s += `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: p } })}\n\n`;
+  return s + `event: message_stop\ndata: {"type":"message_stop"}\n\n`;
+};
+
+const calls = [];
+const t0 = Date.now();
+let demoEnd = 0;
+const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "margin-e2e-"));
+const ctx = await chromium.launchPersistentContext(userDir, {
+  channel: "chromium",
+  headless: true,
+  viewport: record ? { width: 1680, height: 940 } : { width: 1440, height: 860 },
+  deviceScaleFactor: record ? 1 : 2,
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  ...(record ? { recordVideo: { dir: out, size: { width: 1680, height: 940 } } } : {}),
+});
+
+await ctx.route("https://claude.ai/**", async (route) => {
+  const req = route.request();
+  const url = new URL(req.url());
+  const p = url.pathname;
+  if (p.startsWith("/__mock/")) {
+    return route.fulfill({ path: path.join(ext, "vendor/katex", path.basename(p)) });
+  }
+  if (p === "/api/organizations") {
+    calls.push("orgs");
+    return route.fulfill({ json: [{ uuid: "org-1", capabilities: ["chat"] }] });
+  }
+  if (/\/chat_conversations$/.test(p) && req.method() === "POST") {
+    const body = req.postDataJSON();
+    calls.push(`create:${body.name}`);
+    return route.fulfill({ json: { uuid: body.uuid, name: body.name } });
+  }
+  if (/\/completion$/.test(p)) {
+    const body = req.postDataJSON();
+    calls.push(`completion parent=${body.parent_message_uuid.slice(0, 8)}`);
+    await new Promise((r) => setTimeout(r, 900));
+    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(answerFor(body.prompt)) });
+  }
+  if (p.startsWith("/api/")) return route.fulfill({ json: {} });
+  return route.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(here, "mock-claude.html"), "utf8") });
+});
+
+const page = ctx.pages()[0] || (await ctx.newPage());
+const shot = (name) => page.screenshot({ path: path.join(out, `${name}.png`) });
+const ok = (cond, msg) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${msg}`);
+  if (!cond) process.exitCode = 1;
+};
+
+// fake cursor so the recording shows where the mouse is
+const cursor = () =>
+  page.evaluate(() => {
+    if (document.getElementById("fake-cursor")) return;
+    const c = document.createElement("div");
+    c.id = "fake-cursor";
+    c.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M3 2l7 19 2.5-7.5L20 11z" fill="#111" stroke="#fff" stroke-width="1.5"/></svg>';
+    Object.assign(c.style, { position: "fixed", left: "0", top: "0", zIndex: 2147483647, pointerEvents: "none", transform: "translate(-3px,-2px)" });
+    document.body.appendChild(c);
+    addEventListener("mousemove", (e) => { c.style.left = e.clientX + "px"; c.style.top = e.clientY + "px"; }, true);
+  });
+
+await page.goto(`https://claude.ai/chat/${CONV}`);
+await page.waitForSelector(".font-claude-response .katex-display");
+await cursor();
+await page.mouse.move(700, 120);
+await page.waitForTimeout(1200);
+const hostOk = await page.evaluate(() => !!document.querySelector("margin-notes"));
+ok(hostOk, "extension injected its UI on claude.ai");
+
+const S = (sel) => page.locator("margin-notes").locator(sel);
+const glide = async (loc, opts = {}) => {
+  await loc.scrollIntoViewIfNeeded();
+  const b = await loc.boundingBox();
+  await page.mouse.move(b.x + (opts.dx ?? b.width / 2), b.y + b.height / 2, { steps: 25 });
+};
+
+// 1) hover the moment equation, tap "+", ask a question
+const momentEq = page.locator(".font-claude-response .katex-display").first();
+await momentEq.scrollIntoViewIfNeeded();
+await glide(momentEq, { dx: 120 });
+await page.waitForTimeout(500);
+ok(await S(".tap").isVisible(), "hovering a line shows the + button");
+await shot("1-hover");
+await glide(S(".tap"));
+await page.waitForTimeout(250);
+await S(".tap").click();
+await page.waitForTimeout(400);
+ok(await S(".compose textarea").isVisible(), "tapping + opens the inline composer");
+await page.keyboard.type("Where does the minus sign come from?", { delay: record ? 45 : 0 });
+await page.waitForTimeout(300);
+await shot("2-compose");
+await page.keyboard.press("Enter");
+await page.waitForTimeout(300);
+await shot("3-thinking");
+await S('.card .a:has-text("sign convention")').waitFor();
+await page.waitForTimeout(600);
+ok(true, "answer streamed into a margin note");
+
+// 2) second note on the boundary-condition line via a quick chip
+const bc = page.locator(".font-claude-response p", { hasText: "no deflection and no slope" });
+await glide(bc, { dx: 200 });
+await page.waitForTimeout(400);
+await glide(S(".tap"));
+await S(".tap").click();
+await page.waitForTimeout(500);
+await glide(S('.chips button:has-text("Why?")'));
+await page.waitForTimeout(300);
+await S('.chips button:has-text("Why?")').click();
+await S('.card .a:has-text("clamps")').waitFor();
+await page.waitForTimeout(700);
+
+// 3) follow-up on the first note
+const first = S(".card").first();
+await glide(first.locator(".foot input"));
+await first.locator(".foot input").click();
+await page.keyboard.type("Explain more simply", { delay: record ? 40 : 0 });
+await page.keyboard.press("Enter");
+await S('.card .a:has-text("bending stiffness")').waitFor();
+await page.mouse.move(1000, 820, { steps: 20 });
+await page.waitForTimeout(1500);
+await shot("4-notes");
+demoEnd = (Date.now() - t0) / 1000;
+
+ok(calls.filter((c) => c.startsWith("create:")).length === 1, `one side chat created in your account (${calls.find((c) => c.startsWith("create:"))})`);
+const completions = calls.filter((c) => c.startsWith("completion"));
+ok(completions.length === 3, `3 questions sent through claude.ai (${completions.join(", ")})`);
+ok(completions[0].includes("00000000") && completions[1].includes("00000000") && !completions[2].includes("00000000"), "each line is its own branch, follow-up continues its branch");
+
+// 4) text selection chip
+const tipP = page.locator(".font-claude-response p", { hasText: "8 times larger" });
+await tipP.scrollIntoViewIfNeeded();
+await tipP.selectText();
+await page.mouse.up();
+await page.waitForTimeout(300);
+const box = await tipP.boundingBox();
+await page.mouse.move(box.x + 10, box.y + 5);
+await page.mouse.up();
+await page.waitForTimeout(300);
+
+// 5) notes survive a reload
+await page.reload();
+await page.waitForSelector(".font-claude-response .katex-display");
+await page.waitForTimeout(1500);
+ok((await S(".card").count()) === 2, "notes are restored after reload");
+
+// 6) inline mode shows numbered pins; a wide window moves notes into the margin
+if (!record) ok(await S(".pin").first().isVisible(), "inline mode shows numbered pins");
+await page.setViewportSize({ width: 1920, height: 1000 });
+await page.waitForTimeout(800);
+ok(!(await S(".pin").first().isVisible()), "wide window puts notes in the margin");
+await shot("5-wide");
+
+// 7) dark mode
+await page.evaluate(() => {
+  document.documentElement.dataset.mode = "dark";
+  document.body.style.background = "#262624";
+  document.body.style.color = "#ece8df";
+  document.querySelectorAll(".side,.composer,[data-margin-user]").forEach((e) => (e.style.background = "#1f1e1d"));
+});
+await page.waitForTimeout(600);
+await shot("6-dark");
+
+const video = page.video();
+await ctx.close();
+if (video) {
+  const v = await video.path();
+  fs.renameSync(v, path.join(out, "demo.webm"));
+  fs.writeFileSync(path.join(out, "demo-end.txt"), String(demoEnd));
+  console.log("video:", path.join(out, "demo.webm"));
+}
+console.log("screenshots in", out);

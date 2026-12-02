@@ -1,0 +1,68 @@
+<!doctype html>
+<html data-mode="light">
+<head>
+<meta charset="utf-8">
+<title>Cantilever beam deflection - Claude</title>
+<link rel="stylesheet" href="/__mock/katex.min.css">
+<script src="/__mock/katex.min.js"></script>
+<style>
+  /* A plain stand-in for a chat page, only used to test Margin offline. */
+  html, body { margin: 0; height: 100%; background: #faf9f5; color: #29261b; font: 16px/1.65 Georgia, "Times New Roman", serif; }
+  .app { display: flex; height: 100%; }
+  .side { width: 220px; background: #f0eee6; border-right: 1px solid #e5e1d6; padding: 18px 14px; font: 13px/1.5 system-ui, sans-serif; color: #6b675c; box-sizing: border-box; }
+  .side b { display: block; color: #29261b; margin-bottom: 14px; font-size: 14px; }
+  .side div { padding: 6px 8px; border-radius: 6px; } .side .on { background: #e6e2d6; color: #29261b; }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .scroll { flex: 1; overflow-y: auto; }
+  .col { max-width: 680px; margin: 0 auto; padding: 28px 24px 120px; }
+  [data-margin-user] { background: #efece3; border-radius: 12px; padding: 10px 14px; margin: 0 0 22px auto; width: fit-content; max-width: 80%; font: 15px/1.5 system-ui, sans-serif; }
+  .font-claude-response h3 { font-size: 17px; margin: 18px 0 6px; }
+  .font-claude-response p { margin: 8px 0; }
+  .font-claude-response ol { padding-left: 22px; }
+  .composer { border-top: 1px solid #e5e1d6; padding: 14px; background: #faf9f5; }
+  .composer div[contenteditable] { max-width: 640px; margin: 0 auto; background: #fff; border: 1px solid #ddd8ca; border-radius: 14px; padding: 12px 14px; min-height: 22px; font: 15px system-ui, sans-serif; color: #29261b; outline: none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="side"><b>Study chats</b><div class="on">Cantilever beam deflection</div><div>Fourier series HW 4</div><div>Thermo cycle efficiency</div></div>
+  <div class="main">
+    <div class="scroll">
+      <div class="col">
+        <div data-margin-user>Derive the tip deflection of a cantilever beam (length L, stiffness EI) with a point load P at the free end.</div>
+        <div data-is-streaming="false"><div class="font-claude-response" id="answer"></div></div>
+      </div>
+    </div>
+    <div class="composer"><div class="ProseMirror" contenteditable="true"></div></div>
+  </div>
+</div>
+<script>
+const md = [
+  ['h3', 'Setup'],
+  ['p', 'Put the fixed support at $x = 0$ and the free end at $x = L$. The load $P$ acts downward at the tip.'],
+  ['h3', '1. Bending moment'],
+  ['p', 'Cut the beam at a distance $x$ from the wall and look at the piece to the right. The only load on it is $P$, a distance $(L - x)$ away:'],
+  ['d', 'M(x) = -P\\,(L - x)'],
+  ['h3', '2. Euler–Bernoulli equation'],
+  ['p', 'For small deflections, curvature is proportional to moment:'],
+  ['d', 'EI\\,\\frac{d^2 v}{dx^2} = M(x) = -P\\,(L - x)'],
+  ['h3', '3. Integrate twice'],
+  ['d', 'EI\\,\\frac{dv}{dx} = -P\\left(Lx - \\frac{x^2}{2}\\right) + C_1'],
+  ['d', 'EI\\,v = -P\\left(\\frac{Lx^2}{2} - \\frac{x^3}{6}\\right) + C_1 x + C_2'],
+  ['h3', '4. Boundary conditions'],
+  ['p', 'At the fixed support there is no deflection and no slope: $v(0) = 0$ and $v\'(0) = 0$, so $C_1 = C_2 = 0$.'],
+  ['h3', '5. Tip deflection'],
+  ['p', 'Evaluate at $x = L$:'],
+  ['d', 'v(L) = -\\frac{P}{EI}\\left(\\frac{L^3}{2} - \\frac{L^3}{6}\\right) = -\\frac{P L^3}{3EI}'],
+  ['p', 'So the tip moves down by $\\delta = \\dfrac{PL^3}{3EI}$. Doubling the length makes it 8 times larger, which is why long cantilevers feel so floppy.'],
+];
+const el = document.getElementById('answer');
+const inl = (s) => s.replace(/\$([^$]+)\$/g, (_, t) => katex.renderToString(t, { throwOnError: false }));
+for (const [t, s] of md) {
+  if (t === 'd') { const d = document.createElement('div'); d.innerHTML = katex.renderToString(s, { displayMode: true, throwOnError: false }); el.appendChild(d.firstChild); }
+  else { const n = document.createElement(t); n.innerHTML = inl(s); el.appendChild(n); }
+}
+history.replaceState(null, '', '/chat/11111111-2222-4333-8444-555555555555');
+</script>
+</body>
+</html>
