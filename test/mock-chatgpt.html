@@ -16,6 +16,10 @@
  h4[data-conversation-role=assistant]{font:600 13px/1.4 system-ui;color:#777;margin:24px 0 6px}
  form{padding:12px}div.ProseMirror{max-width:680px;margin:0 auto;border:1px solid #ddd;border-radius:24px;padding:12px 16px;min-height:22px;outline:none}
  [data-composer-markdown]{background:#fff}
+ /* like the real site: the chat box floats over the conversation, and the
+    text scrolls under it (?float=1) */
+ body.float form{position:fixed;left:260px;right:0;bottom:0;background:#fff;border-top:1px solid #ddd;z-index:4}
+ body.float .col{padding-bottom:24px}
 </style></head>
 <body><div style="display:flex"><div class="sb" style="width:260px;background:#f9f9f9;height:100vh;padding:12px;box-sizing:border-box"><p>STATISTICS</p><p>No chats</p><div>Solve T25 T26</div></div><main style="flex:1">
  <div class="thread"><div class="col" id="col"></div></div>
@@ -27,6 +31,7 @@
  </form>
 </main></div>
 <script>
+if (location.search.includes('float')) document.body.classList.add('float');
 const col = document.getElementById('col');
 const inl = (s) => s.replace(/\$([^$]+)\$/g, (_, t) => katex.renderToString(t, { throwOnError: false }));
 const composer = () => document.querySelector('div.ProseMirror[data-composer-markdown]:not([style*="display: none"])');
@@ -51,6 +56,16 @@ if (/\/c\//.test(location.pathname)) {
     katex.renderToString('f(x) = \\frac{4}{\\pi}\\sum_{k=0}^{\\infty} \\frac{\\sin((2k+1)x)}{2k+1}', { displayMode: true }),
   ].map(inl).join('');
   document.querySelector('div[data-chatgpt-assistant-response]').setAttribute('data-final-response', '');
+}
+// In float mode the conversation must be taller than the window, so that text
+// can scroll under the floating chat box.
+if (location.search.includes('float')) {
+  const b = document.querySelector('div[data-response-body]');
+  for (let i = 0; i < 8; i++) {
+    const p = document.createElement('p');
+    p.textContent = 'Filler paragraph ' + (i + 1) + ': the conversation is longer than the window, so the text scrolls under the chat box.';
+    b.appendChild(p);
+  }
 }
 // Like ChatGPT: a temporary chat opens with an info pop-up over the chat box; while it's open nothing sends.
 if (location.search.includes('temporary-chat')) {

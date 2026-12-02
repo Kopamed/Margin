@@ -494,16 +494,106 @@ const __marginMain = () => {
   // Double-click the line to ask about it.
   let hintUses = 0; // after a few double-clicks you know the trick; stop showing the hint
   chrome.storage.local.get("dblUses").then((r) => (hintUses = r.dblUses || 0)).catch(() => {});
-  function showHover(hit) {
+  // The site floats its own UI over the conversation: ChatGPT's chat box, a
+  // side panel. Text under such a surface is hidden, so highlighting it would
+  // paint over the surface the pointer is on. A surface is anything that
+  // paints: a background colour, a background image, or a blur behind it.
+  let paintCache = new WeakMap();
+  const alphaOf = (bg) => {
+    if (!bg || bg === "transparent") return 0;
+    let m = bg.match(/^color\(srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
+    if (m) {
+      if (m[1] === undefined) return 1;
+      return m[1].endsWith("%") ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+    }
+    m = bg.match(/^rgba?\(([^)]*)\)$/);
+    if (m) {
+      const parts = m[1].split(",").map((s) => s.trim());
+      return parts.length < 4 ? 1 : parseFloat(parts[3]);
+    }
+    return 1; // any other colour is opaque
+  };
+  const paints = (el) => {
+    let v = paintCache.get(el);
+    if (v === undefined) {
+      const cs = getComputedStyle(el);
+      v = cs.backgroundImage !== "none" || (cs.backdropFilter && cs.backdropFilter !== "none") || alphaOf(cs.backgroundColor) > 0.05;
+      paintCache.set(el, v);
+    }
+    return v;
+  };
+  // The nearest surface at or above this element that paints something.
+  const paintedAncestor = (el) => {
+    for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (paints(p)) return p;
+    }
+    return null;
+  };
+  // The part of a line the site does not cover: the highlight stops where the
+  // line goes under the chat box or a panel. Null when the line is fully visible.
+  const visibleBand = (el, r, pointerY) => {
+    const covers = [];
+    const probe = (x, y) => {
+      const h = document.elementFromPoint(x, y);
+      if (!h || h === el || el.contains(h)) return;
+      const s = paintedAncestor(h);
+      if (!s || s.contains(el)) return; // the line's own background, or an ancestor of it
+      const sr = s.getBoundingClientRect();
+      if (sr.bottom <= r.top || sr.top >= r.bottom) return; // not over this line
+      covers.push(sr);
+    };
+    const x1 = Math.round(r.left + 3), x2 = Math.round(r.right - 3);
+    const mid = Math.round(r.top + r.height / 2);
+    probe(x1, r.top + 2); probe(x2, r.top + 2);
+    probe(x1, mid); probe(x2, mid);
+    probe(x1, r.bottom - 2); probe(x2, r.bottom - 2);
+    if (!covers.length) return null;
+    // cut the line into bands at the edges of the covers, keep the one under the pointer
+    const edges = [r.top, r.bottom];
+    for (const c of covers) {
+      if (c.top > r.top && c.top < r.bottom) edges.push(c.top);
+      if (c.bottom > r.top && c.bottom < r.bottom) edges.push(c.bottom);
+    }
+    edges.sort((a, b) => a - b);
+    let best = null, bestScore = -1;
+    for (let i = 0; i < edges.length - 1; i++) {
+      const top = edges[i], bottom = edges[i + 1];
+      if (bottom - top < 2) continue;
+      const middle = (top + bottom) / 2;
+      if (covers.some((c) => middle > c.top && middle < c.bottom)) continue; // under the cover
+      const score = (pointerY != null && pointerY >= top && pointerY <= bottom ? 1e6 : 0) + bottom - top;
+      if (score > bestScore) { bestScore = score; best = { top, bottom }; }
+    }
+    return best;
+  };
+  let hoverBand = null; // the visible part of the hovered line, cached while it stays put
+  let hoverBandEl = null; // the line the band was measured on
+  let hoverBandRect = null; // that line's box when it was measured
+  let hoverRaf = 0; // pending "light the mark up" frame
+  function showHover(hit, e) {
     clearTimeout(hideTimer);
     const same = hoverLine && hoverLine.el === hit.el;
     hoverLine = hit;
     const r = hit.el.getBoundingClientRect();
-    Object.assign(hoverMark.style, { display: "block", left: `${r.left - 8}px`, top: `${r.top - 3}px`, width: `${r.width + 16}px`, height: `${r.height + 6}px` });
+    // the highlight stops where the site's own UI covers the line
+    if (hoverBandEl !== hit.el || !hoverBandRect || hoverBandRect.top !== r.top || hoverBandRect.height !== r.height) {
+      hoverBand = visibleBand(hit.el, r, e ? e.clientY : null);
+      hoverBandEl = hit.el;
+      hoverBandRect = { top: r.top, height: r.height };
+    }
+    const band = hoverBand;
+    Object.assign(hoverMark.style, {
+      display: "block",
+      left: `${r.left - 8}px`,
+      top: `${band ? band.top : r.top - 3}px`,
+      width: `${r.width + 16}px`,
+      height: `${band ? band.bottom - band.top : r.height + 6}px`,
+    });
     hoverMark.classList.toggle("hint", hintUses < 3);
     if (!same) {
       hoverMark.classList.remove("on");
-      requestAnimationFrame(() => hoverMark.classList.add("on"));
+      cancelAnimationFrame(hoverRaf);
+      hoverRaf = requestAnimationFrame(() => hoverMark.classList.add("on"));
     }
   }
   function hideHoverSoon() {
@@ -512,16 +602,26 @@ const __marginMain = () => {
       hoverMark.classList.remove("on");
       hoverLine = null;
     }, 180);
+    cancelAnimationFrame(hoverRaf);
   }
   const hitAt = (e) => {
     if (e.target === host) return null; // the mouse is on one of Margin's own notes
     let hit = lineAt(e.target);
     if (!hit) {
       // something transparent may sit on top of the text; look underneath it
-      for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+      const stack = document.elementsFromPoint(e.clientX, e.clientY);
+      // the surface the pointer is on, if it paints anything
+      const surface = stack[0] ? paintedAncestor(stack[0]) : null;
+      for (const el of stack) {
         if (el === host) return null;
         if (el === document.body || el === document.documentElement) continue;
-        if ((hit = lineAt(el))) break;
+        const cand = lineAt(el);
+        if (!cand) continue;
+        // the site's own UI covers this text: it is hidden, and a highlight
+        // would paint over the surface the pointer is on
+        if (surface && !surface.contains(cand.el)) continue;
+        hit = cand;
+        break;
       }
     }
     return hit;
@@ -531,7 +631,7 @@ const __marginMain = () => {
     (e) => {
       if (retired || !convKey || hidden || composer || drag) return hoverLine && hideHoverSoon();
       const hit = hitAt(e);
-      if (hit) showHover(hit);
+      if (hit) showHover(hit, e);
       else if (hoverLine) hideHoverSoon();
     },
     { passive: true, capture: true }
@@ -631,6 +731,7 @@ const __marginMain = () => {
     if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) API.warm(convKey);
     if (!welcomed) doneWelcome(); // you found it
     closeComposer();
+    cancelAnimationFrame(hoverRaf);
     hoverMark.classList.remove("on");
     hoverLine = null;
     const accent = nextColor();
@@ -1803,6 +1904,7 @@ const __marginMain = () => {
     if (!alive()) return retire();
     mount();
     root.classList.toggle("dark", site.isDark());
+    paintCache = new WeakMap(); // the site may repaint its surfaces (theme, new layout)
     updateBarChrome();
     // nothing on the page to place: skip the rest (this runs on every change while a reply streams)
     if (!store.notes.length && !composer && !spacers.size && !(flashEl && flashEl._el)) {
@@ -1999,8 +2101,22 @@ const __marginMain = () => {
   }
 
   // keep everything glued to the page while it scrolls, resizes or re-renders
-  addEventListener("scroll", schedule, { capture: true, passive: true });
-  addEventListener("resize", schedule, { passive: true });
+  addEventListener(
+    "scroll",
+    () => {
+      hoverBandEl = null; // the site's UI covers a different part of the line now
+      schedule();
+    },
+    { capture: true, passive: true }
+  );
+  addEventListener(
+    "resize",
+    () => {
+      hoverBandEl = null;
+      schedule();
+    },
+    { passive: true }
+  );
   new MutationObserver(() => {
     domGen++;
     schedule();

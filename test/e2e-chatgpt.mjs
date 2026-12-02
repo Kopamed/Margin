@@ -51,7 +51,7 @@ await new Promise((r) => setTimeout(r, 800));
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
 await page.bringToFront();
-await page.goto("https://chatgpt.com/c/abcdef12-3456-7890-abcd-ef1234567890");
+await page.goto("https://chatgpt.com/c/abcdef12-3456-7890-abcd-ef1234567890?float=1");
 await page.waitForSelector('div[data-chatgpt-assistant-response] div[data-response-body] .katex-display');
 await page.waitForTimeout(1200);
 const S = (sel) => page.locator("margin-notes").locator(sel);
@@ -160,5 +160,41 @@ await page.keyboard.type("half a thought");
 await page.mouse.click(30, 500);
 await page.waitForTimeout(300);
 ok((await S(".compose").count()) === 1, "but stays open once you've typed something");
+// The site floats its chat box over the conversation: the text under it is
+// hidden, so Margin must neither highlight it nor paint over the chat box.
+await page.keyboard.press("Escape");
+await page.waitForTimeout(300);
+ok((await S(".compose").count()) === 0, "the question box is closed before the chat-box checks");
+await page.evaluate(() => { document.querySelector(".thread").scrollTop = 99999; });
+await page.waitForTimeout(400);
+const under = await page.evaluate(() => {
+  const form = document.querySelector("form").getBoundingClientRect();
+  for (const p of document.querySelectorAll('div[data-chatgpt-assistant-response] div[data-response-body] p')) {
+    const r = p.getBoundingClientRect();
+    // a line that runs under the chat box, and stays under it for a while
+    if (r.top < form.top - 4 && r.bottom > form.top + 24) {
+      return {
+        x: Math.round(r.left + 30),
+        visible: Math.round(r.top + 5), // on the part of the line you can see
+        hidden: Math.round(form.top + 10), // on the part the chat box covers
+        formTop: form.top,
+      };
+    }
+  }
+  return null;
+});
+ok(!!under, "a line runs under the chat box");
+if (under) {
+  await page.mouse.move(under.x, under.hidden, { steps: 5 });
+  await page.waitForTimeout(400);
+  ok((await S(".hover-mark.on").count()) === 0, "hovering the chat box highlights nothing behind it");
+  await page.mouse.dblclick(under.x, under.hidden);
+  await page.waitForTimeout(400);
+  ok((await S(".compose").count()) === 0, "double-clicking the chat box does not hijack it");
+  await page.mouse.move(under.x, under.visible, { steps: 5 });
+  await page.waitForTimeout(400);
+  const mark = await S(".hover-mark").boundingBox();
+  ok(!!mark && mark.y + mark.height <= under.formTop + 1, `the highlight stops at the chat box (bottom=${mark ? Math.round(mark.y + mark.height) : "?"}, chat box=${Math.round(under.formTop)})`);
+}
 await ctx.close();
 server.close();
