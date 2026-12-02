@@ -61,7 +61,13 @@ ok(markBox.x > 260, `highlight sits on the answer, not the sidebar (x=${Math.rou
 await page.mouse.dblclick(b.x + 100, b.y + b.height / 2);
 await page.keyboard.type("Why do only odd n survive?");
 await page.keyboard.press("Enter");
-await S('.card .a:has-text("for even")').waitFor({ timeout: 30000 });
+await S('.card .a:has-text("for even")').waitFor({ timeout: 60000 }).catch(async (e) => {
+  // print what we can see, so a failure on CI is diagnosable
+  console.log("DIAG bubble:", await S(".card").first().innerText().catch(() => "(none)"));
+  console.log("DIAG composer open:", await S(".compose textarea").count());
+  for (const p of ctx.pages()) console.log("DIAG tab:", p.url(), (await p.evaluate(() => document.body.innerText.slice(0, 300)).catch(() => "?")).replace(/\s+/g, " "));
+  throw e;
+});
 ok(true, "answer came back from the hidden temporary chat");
 ok(frames.some((u) => u.includes("temporary-chat=true")), "asked in a temporary chat (not saved to history)");
 const helper = ctx.pages().find((p) => p.url().includes("temporary-chat"));
