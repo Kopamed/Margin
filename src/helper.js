@@ -82,15 +82,40 @@
     const userMsgs = () => document.querySelectorAll(SITE.users).length;
     const boxText = (b) => (b.tagName === "TEXTAREA" ? b.value : b.innerText || "").trim();
     // Anything the site shows as an error or a blocking dialog, so we can say what's wrong.
+    // (Info panels like ChatGPT's "Temporary chat · This chat won't appear in history" are not problems.)
+    const visible = (e) => e.getClientRects().length > 0;
+    const INFO = /temporary chat|won.t appear in history|incognito|memory|personali[sz]e/i;
     const pageProblem = () => {
-      const sel = '[role="alert"], [class*="text-token-text-error"], [class*="error" i][class*="text" i], [role="dialog"] h2, [role="dialog"] p';
-      const t = [...document.querySelectorAll(sel)].map((e) => (e.innerText || "").trim()).filter(Boolean).join(" · ");
+      const sel = '[role="alert"], [class*="text-token-text-error"], [class*="error" i][class*="text" i], [role="alertdialog"] h2, [role="alertdialog"] p';
+      const t = [...document.querySelectorAll(sel)]
+        .filter(visible)
+        .map((e) => (e.innerText || "").trim())
+        .filter((x) => x && !INFO.test(x))
+        .join(" · ");
       return t.slice(0, 200);
     };
-    const fail = (id, step) => {
+    const fail = (id, step, details) => {
       const seen = pageProblem();
-      post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}`, step });
+      post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}${details ? ` (${details})` : ""}`, step });
     };
+
+    // Pop-ups a fresh page sometimes opens over the chat box (what's new, tips,
+    // the temporary-chat explainer). Close them the way you would: their close
+    // button, or Esc. Never "Accept"/"Continue"-style buttons.
+    const CLOSE = /^(close|dismiss|got it|ok|okay|not now|maybe later|no thanks|skip|done|×|✕)$/i;
+    async function clearBlockers() {
+      for (let i = 0; i < 3; i++) {
+        const open = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [data-testid*="modal" i]')].filter(visible);
+        if (!open.length) return i > 0;
+        for (const d of open) {
+          const btn = [...d.querySelectorAll("button")].find((b) => CLOSE.test((b.innerText || "").trim()) || /^(close|dismiss)/i.test(b.getAttribute("aria-label") || ""));
+          if (btn) btn.click();
+          else for (const t of [document.activeElement, d, document.body]) t && t.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }));
+        }
+        await sleep(350);
+      }
+      return true;
+    }
 
     async function typeInto(box, text) {
       box.focus();
@@ -100,40 +125,73 @@
         box.dispatchEvent(new Event("input", { bubbles: true }));
         return;
       }
+      // The editor has really taken the text once the site enables its Send button.
+      const taken = () => waitFor(() => boxText(box) && enabledSend(), 2000);
+      const clear = () => {
+        getSelection().selectAllChildren(box);
+        document.execCommand("delete", false);
+      };
       // 1) the normal way editors receive typing
-      const sel = getSelection();
-      sel.selectAllChildren(box);
+      getSelection().selectAllChildren(box);
       document.execCommand("insertText", false, text);
-      if (boxText(box)) return;
+      if (await taken()) return "typed";
       // 2) a paste, which ProseMirror-style editors always handle
+      clear();
       const dt = new DataTransfer();
       dt.setData("text/plain", text);
       box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-      await sleep(100);
-      if (boxText(box)) return;
+      if (await taken()) return "pasted";
       // 3) last resort
-      box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
+      if (!boxText(box)) box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
+      return (await taken()) ? "input" : boxText(box) ? "text-but-no-send-button" : "nothing";
     }
+    const enabledSend = () => {
+      const b = sendBtn();
+      return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
+    };
+    const pressEnter = (box) => {
+      box.focus();
+      for (const type of ["keydown", "keypress", "keyup"]) box.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    };
 
     // wantUrl: report the address of the chat we answered in, so you can open it later.
     async function ask(id, prompt, wantUrl) {
       const box = await waitFor(composer, 20000);
       if (!box) return fail(id, `loading (is this browser logged in to ${NAME}?)`);
+      const hadPopup = await clearBlockers();
       const before = replies().length;
       const usersBefore = userMsgs();
-      await typeInto(box, prompt);
-      if (!(await waitFor(() => boxText(box), 3000))) return fail(id, "typing your question");
-      const btn = await waitFor(() => {
-        const b = sendBtn();
-        return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
-      }, 6000);
-      if (btn) btn.click();
-      else box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
+      const typed = await typeInto(box, prompt);
+      if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`);
+      // Send it: the Send button, else submitting the form, else Enter. Each gets a few seconds.
+      const sent = () => userMsgs() > usersBefore || replies().length > before || !boxText(box) || !!stopBtn();
+      const tries = [];
+      for (const attempt of [
+        () => enabledSend() && (enabledSend().click(), "button"),
+        () => {
+          const f = box.closest("form");
+          return f && f.requestSubmit && (f.requestSubmit(), "form");
+        },
+        () => (pressEnter(box), "enter"),
+        async () => (await clearBlockers()) && enabledSend() && (enabledSend().click(), "button after closing a pop-up"),
+      ]) {
+        const how = await attempt();
+        if (!how) continue;
+        tries.push(how);
+        if (await waitFor(sent, 4000)) break;
+      }
+      if (!sent()) {
+        // Last resort on ChatGPT: open the question as a link (chatgpt.com/?q=…),
+        // which ChatGPT sends by itself. The background reloads this tab with it.
+        if (IS_GPT) return post({ id, needUrl: true, details: `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}` });
+        return fail(id, "sending your question", `tried: ${tries.join(", ") || "no Send button"}`);
+      }
       post({ id, sent: true });
       box.blur();
-      if (!(await waitFor(() => userMsgs() > usersBefore || replies().length > before || !boxText(box), 10000)))
-        return fail(id, "sending your question");
+      return readReply(id, before, wantUrl);
+    }
 
+    async function readReply(id, before, wantUrl) {
       let problemSince = 0;
       const msg = await waitFor(() => {
         const r = replies()[before];
@@ -164,10 +222,22 @@
       post({ id, text: last, done: true, chatUrl });
     }
 
+    // The background opened the question as a link: ChatGPT sends it by itself; just read the answer.
+    async function waitOnly(id, wantUrl) {
+      await clearBlockers();
+      const ok = await waitFor(() => userMsgs() > 0 || replies().length > 0 || stopBtn(), 15000);
+      if (!ok) return fail(id, "sending your question", "the chat box and the link both failed");
+      post({ id, sent: true });
+      return readReply(id, 0, wantUrl);
+    }
 
     chrome.runtime.onMessage.addListener((m) => {
       if (!m || m.type !== "gpt-do-ask") return;
       busy = busy.then(() => ask(m.reqId, m.prompt, !!m.wantUrl)).catch((err) => post({ id: m.reqId, error: String(err) }));
+    });
+    chrome.runtime.onMessage.addListener((m) => {
+      if (!m || m.type !== "gpt-do-wait") return;
+      busy = busy.then(() => waitOnly(m.reqId, !!m.wantUrl)).catch((err) => post({ id: m.reqId, error: String(err) }));
     });
     waitFor(composer, 35000).then((ok) => chrome.runtime.sendMessage({ type: "gpt-ready", ok: !!ok }).catch(() => {}));
   }
@@ -181,7 +251,7 @@
     if (m.error) {
       waiting.delete(m.reqId);
       w.reject(new Error(m.error));
-    } else if (m.sent) {
+    } else if (m.sent || m.needUrl) {
       /* typing happened in the helper tab; nothing to do here */
     } else if (m.done) {
       waiting.delete(m.reqId);

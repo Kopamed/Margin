@@ -83,6 +83,20 @@ async function freshChat(st, url, originTab) {
   if (!ok || !ok.ok) throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
 }
 
+// A question has to fit in a link for ?q=: keep the start of the answer it's about, drop the rest.
+function fitForUrl(prompt, limit = 7000) {
+  let p = String(prompt || "");
+  const fits = (x) => encodeURIComponent(x).length <= limit;
+  const m = p.match(/<your_answer>\n([\s\S]*?)\n<\/your_answer>/);
+  if (m && !fits(p)) {
+    let keep = m[1].length;
+    while (keep > 200 && !fits(p.replace(m[1], m[1].slice(0, keep) + " […]"))) keep = Math.floor(keep * 0.7);
+    p = p.replace(m[1], m[1].slice(0, keep) + " […]");
+  }
+  while (!fits(p) && p.length > 200) p = p.slice(0, Math.floor(p.length * 0.85));
+  return p;
+}
+
 function relay(tabId, msg) {
   chrome.tabs.sendMessage(tabId, msg).catch(() => {});
 }
@@ -103,6 +117,19 @@ async function ask(msg, originTab, site) {
   await new Promise((resolve) => {
     const listener = (m, sender) => {
       if (!sender.tab || sender.tab.id !== workerTabId || m.type !== "gpt-progress" || m.reqId !== msg.reqId) return;
+      if (m.needUrl) {
+        // ChatGPT's chat box wouldn't send: open the question as a link instead, which ChatGPT sends by itself.
+        const sep = url.includes("?") ? "&" : "?";
+        freshChat(st, `${url}${sep}q=${encodeURIComponent(fitForUrl(msg.fullPrompt || msg.prompt))}`, originTab)
+          .then(() => {
+            st.url = url;
+            st.heldKey = msg.key;
+            saveState();
+            relay(workerTabId, { type: "gpt-do-wait", reqId: msg.reqId, wantUrl: !isTemporary(url) });
+          })
+          .catch((e) => listener({ type: "gpt-progress", reqId: msg.reqId, error: `ChatGPT got stuck sending your question (${m.details}; ${e.message})` }, sender));
+        return;
+      }
       relay(originTab.id, m.done && isTemporary(st.url) ? { ...m, chatUrl: null } : m);
       if (m.done || m.error) {
         chrome.runtime.onMessage.removeListener(listener);

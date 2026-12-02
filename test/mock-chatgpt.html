@@ -32,9 +32,27 @@ if (/\/c\//.test(location.pathname)) {
     katex.renderToString('f(x) = \\frac{4}{\\pi}\\sum_{k=0}^{\\infty} \\frac{\\sin((2k+1)x)}{2k+1}', { displayMode: true }),
   ].map(inl).join(''));
 }
+// Like ChatGPT: a temporary chat opens with an info pop-up over the chat box; while it's open nothing sends.
+if (location.search.includes('temporary-chat')) {
+  const d = document.createElement('div'); d.id = 'tmp-info'; d.setAttribute('role', 'dialog');
+  d.style.cssText = 'position:fixed;left:40%;top:30%;background:#fff;border:1px solid #ccc;padding:12px';
+  d.innerHTML = "<h2>Temporary chat</h2><p>This chat won't appear in history. You can choose whether ChatGPT uses memory, files, plugins, and custom instructions to personalize replies.</p><button aria-label='Close'>×</button>";
+  d.querySelector('button').onclick = () => d.remove();
+  document.body.appendChild(d);
+}
 // fake model: answers whatever is typed, streaming, with a stop button meanwhile
+// (a question containing STUCKSEND is never sent from the chat box, like a composer that ignores us)
 document.getElementById('send').onclick = () => {
-  const box = document.getElementById('prompt-textarea'); const q = box.textContent; box.textContent = '';
+  if (document.getElementById('tmp-info')) return;
+  const box = document.getElementById('prompt-textarea'); const q = box.textContent;
+  if (/STUCKSEND/.test(q)) return;
+  doSend(q);
+};
+// chatgpt.com/?q=… sends the question by itself
+const qParam = new URLSearchParams(location.search).get('q');
+if (qParam) setTimeout(() => doSend(qParam), 400);
+function doSend(q) {
+  const box = document.getElementById('prompt-textarea'); box.textContent = '';
   addMsg('user', q.slice(0, 80));
   // like ChatGPT: a new saved chat (home page or a project's page) moves to its own address
   if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat')) {
@@ -48,5 +66,5 @@ document.getElementById('send').onclick = () => {
     : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
   const msg = addMsg('assistant', ''); const md = msg.firstChild; let i = 0; const full = inl(reply);
   const t = setInterval(() => { i += 600; md.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { md.innerHTML = full; clearInterval(t); stop.remove(); } }, 80);
-};
+}
 </script></body></html>

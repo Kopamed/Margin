@@ -361,6 +361,24 @@ const __marginMain = () => {
     return msg;
   }
 
+  // The column the text actually sits in (ChatGPT's message rows are much wider than their text).
+  const colCache = new WeakMap();
+  function colOf(msg) {
+    const c = colCache.get(msg);
+    if (c && c.gen === domGen) return c.el;
+    const ls = linesOf(msg);
+    let el = msg;
+    if (ls.length) {
+      const last = ls[ls.length - 1];
+      el = ls.length > 1 ? ls[0].parentElement : ls[0];
+      while (el && el !== msg && !el.contains(last)) el = el.parentElement;
+      if (!el || !msg.contains(el)) el = msg;
+    }
+    colCache.set(msg, { gen: domGen, el });
+    return el;
+  }
+  const colRect = (el) => colOf(msgOf(el)).getBoundingClientRect();
+
   function scrollViewport(el) {
     let p = el.parentElement;
     while (p && p !== document.body) {
@@ -426,7 +444,7 @@ const __marginMain = () => {
   window.addEventListener(
     "mousemove",
     (e) => {
-      if (!convKey || hidden || composer || drag) return hoverLine && hideHoverSoon();
+      if (retired || !convKey || hidden || composer || drag) return hoverLine && hideHoverSoon();
       const hit = hitAt(e);
       if (hit) showHover(hit);
       else if (hoverLine) hideHoverSoon();
@@ -436,7 +454,7 @@ const __marginMain = () => {
   window.addEventListener(
     "dblclick",
     (e) => {
-      if (!convKey || hidden || e.composedPath().includes(host)) return;
+      if (retired || !convKey || hidden || e.composedPath().includes(host)) return;
       const hit = hitAt(e);
       if (!hit) return;
       getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
@@ -450,7 +468,7 @@ const __marginMain = () => {
 
   let selHit = null;
   document.addEventListener("mouseup", (e) => {
-    if (e.composedPath().includes(host) || e.detail >= 2) return; // double/triple clicks aren't "select some words"
+    if (retired || e.composedPath().includes(host) || e.detail >= 2) return; // double/triple clicks aren't "select some words"
     setTimeout(() => {
       const sel = getSelection();
       const text = sel && norm(sel.toString());
@@ -503,7 +521,7 @@ const __marginMain = () => {
         <div class="chips">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
         <div class="row">
           <button class="link" data-act="main">Ask in the main chat instead</button>
-          <span><button class="icon" data-act="cancel">Esc</button> <button class="send">Ask ↵</button></span>
+          <span><button class="icon" data-act="cancel">Cancel</button> <button class="send">Ask ↵</button></span>
         </div>
       </div>`;
     const ta = card.querySelector("textarea");
@@ -909,7 +927,7 @@ const __marginMain = () => {
     const a = findAnchor(note);
     if (!a) return false;
     const ar = a.getBoundingClientRect();
-    const mr = msgOf(a).getBoundingClientRect();
+    const mr = colRect(a);
     note.mode = "free";
     note.off = { dx: Math.round(r.left - mr.left), dy: Math.round(r.top - ar.top) };
     if (!note.w) note.w = Math.round(r.width);
@@ -970,7 +988,17 @@ const __marginMain = () => {
     Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 6, innerWidth - 230))}px`, top: `${r.bottom + 6}px` });
     root.appendChild(palette);
   }
-  window.addEventListener("pointerdown", (e) => palette && !e.composedPath().includes(palette) && closePalette(), true);
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      const path = e.composedPath();
+      if (palette && !path.includes(palette)) closePalette();
+      // Opened the question box by accident? Click anywhere else and it's gone,
+      // unless you've started typing.
+      if (composer && !path.includes(composer.card) && !norm(composer.card.querySelector("textarea").value)) closeComposer();
+    },
+    true
+  );
 
   // ---------- drag to move, drag the corner to resize ----------
   let drag = null;
@@ -1206,8 +1234,31 @@ const __marginMain = () => {
     return `<path d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}" stroke="${color}"/><circle cx="${x1}" cy="${y1}" r="3" fill="${color}"/>`;
   };
 
+  let retired = false;
+  function retire() {
+    // Margin was updated or reloaded: this copy can't talk to the extension any more.
+    retired = true;
+    clearInterval(routeTimer);
+    spacers.forEach((sp) => sp.remove());
+    host.remove();
+    const b = document.createElement("div");
+    b.textContent = "✎ Margin was updated. Reload this tab (F5) to use the new version.";
+    b.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483000;background:#23211c;color:#fffdf8;padding:8px 12px;border-radius:10px;font:13px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.2);cursor:pointer";
+    b.onclick = () => b.remove();
+    document.documentElement.appendChild(b);
+  }
+  const alive = () => {
+    try {
+      return !!(chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  };
+
   function layout() {
     raf = 0;
+    if (retired) return;
+    if (!alive()) return retire();
     mount();
     root.classList.toggle("dark", site.isDark());
     updateBarChrome();
@@ -1236,7 +1287,7 @@ const __marginMain = () => {
       const it = { note, rec, el };
       if (el) {
         it.r = el.getBoundingClientRect();
-        it.mr = msgOf(el).getBoundingClientRect();
+        it.mr = colRect(el);
         it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
         // a coloured tick in front of each line that has a note
         if (it.onScreen) svg += `<rect x="${it.mr.left - 12}" y="${it.r.top}" width="3" height="${it.r.height}" rx="1.5" fill="${note.color}" opacity=".55"/>`;
@@ -1253,14 +1304,14 @@ const __marginMain = () => {
       else {
         const el = composer.lineEl;
         const r = el.getBoundingClientRect();
-        docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: msgOf(el).getBoundingClientRect(), note: { color: composer.accent, state: "open" } });
+        docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: colRect(el), note: { color: composer.accent, state: "open" } });
       }
     }
     docked.sort((a, b) => a.r.top - b.r.top);
 
     // Wide window: the margin to the right of the answers has room for notes.
     const ref = docked[0] || placed.find((p) => p.mr) || pins[0];
-    const refRight = ref ? ref.mr.right : firstMsg ? firstMsg.getBoundingClientRect().right : innerWidth / 2;
+    const refRight = ref ? ref.mr.right : firstMsg ? colOf(firstMsg).getBoundingClientRect().right : innerWidth / 2;
     const gutterX = refRight + 28;
     const gutterW = Math.min(vp.right, innerWidth) - gutterX - 16;
     const wide = gutterW >= 260;
@@ -1541,7 +1592,8 @@ const __marginMain = () => {
     convKey = null; // forces a reload of this chat's notes
     onRoute();
   });
-  setInterval(() => {
+  const routeTimer = setInterval(() => {
+    if (!alive()) return retire();
     onRoute();
     schedule();
   }, 700);
