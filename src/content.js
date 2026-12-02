@@ -26,8 +26,8 @@ const __marginMain = () => {
     },
     // Known markers for Claude's answers. claude.ai changes its markup often, so
     // these are only hints: answerOf() falls back to a structural guess.
-    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"]',
-    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"]',
+    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body]',
+    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble]',
     SKIP: 'nav, aside, header, footer, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
     answerOf(el) {
       if (!el || !(el instanceof Element)) return null;
@@ -85,13 +85,20 @@ const __marginMain = () => {
       return [...document.querySelectorAll(this.USER)];
     },
     isStreaming(msg) {
-      return !!msg.closest('[data-is-streaming="true"]') && !msg.closest('[data-is-streaming="false"]');
+      if (!msg) return false;
+      if (msg.closest('[data-is-streaming="true"]') && !msg.closest('[data-is-streaming="false"]')) return true;
+      // ChatGPT marks a finished answer; while it streams the marker is missing.
+      const resp = msg.matches('[data-chatgpt-assistant-response]') ? msg : msg.closest('[data-chatgpt-assistant-response]');
+      return !!resp && !resp.hasAttribute('data-final-response');
     },
     title() {
       return (document.title || "").replace(/\s*[-–|]\s*(Claude|ChatGPT)\s*$/i, "").trim() || "Chat";
     },
     composer() {
-      return document.querySelector('#prompt-textarea, div.ProseMirror[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea');
+      // The composer is a ProseMirror editor, but so is every answer, and the
+      // site keeps a hidden copy of the composer too. Take the one on screen.
+      const all = [...document.querySelectorAll(IS_GPT ? 'div.ProseMirror[data-composer-markdown], #prompt-textarea, textarea' : '#prompt-textarea, div.ProseMirror[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea')];
+      return all.find((e) => e.getClientRects().length > 0) || null;
     },
     isDark() {
       const h = document.documentElement;
