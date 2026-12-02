@@ -3,34 +3,54 @@
 <head><meta charset="utf-8"><title>Fourier series - ChatGPT</title>
 <link rel="stylesheet" href="/__mock/katex.min.css"><script src="/__mock/katex.min.js"></script>
 <style>
- /* Plain stand-in for a chat page, only used to test Margin offline. */
+ /* Plain stand-in for a chat page, only used to test Margin offline.
+    It mirrors chatgpt.com's current markup: the assistant's turn is a
+    div[data-chatgpt-assistant-response] holding a div[data-response-body],
+    the user's message is a div[data-user-message-bubble], the composer is a
+    ProseMirror editor (div.ProseMirror[data-composer-markdown]) inside a form,
+    and the site keeps a hidden copy of the composer and an idle Stop button
+    in the DOM. */
  body{margin:0;background:#fff;color:#0d0d0d;font:16px/1.7 system-ui,sans-serif}
  main{height:100vh;display:flex;flex-direction:column}.thread{flex:1;overflow:auto}.col{max-width:700px;margin:0 auto;padding:24px 24px 140px}
- [data-message-author-role=user]{background:#f4f4f4;border-radius:18px;padding:8px 16px;margin:0 0 20px auto;width:fit-content}
- form{padding:12px}#prompt-textarea{max-width:680px;margin:0 auto;border:1px solid #ddd;border-radius:24px;padding:12px 16px;min-height:22px;outline:none}
+ [data-user-message-bubble]{background:#f4f4f4;border-radius:18px;padding:8px 16px;margin:0 0 20px auto;width:fit-content}
+ h4[data-conversation-role=assistant]{font:600 13px/1.4 system-ui;color:#777;margin:24px 0 6px}
+ form{padding:12px}div.ProseMirror{max-width:680px;margin:0 auto;border:1px solid #ddd;border-radius:24px;padding:12px 16px;min-height:22px;outline:none}
+ [data-composer-markdown]{background:#fff}
 </style></head>
 <body><div style="display:flex"><div class="sb" style="width:260px;background:#f9f9f9;height:100vh;padding:12px;box-sizing:border-box"><p>STATISTICS</p><p>No chats</p><div>Solve T25 T26</div></div><main style="flex:1">
  <div class="thread"><div class="col" id="col"></div></div>
- <form onsubmit="return false"><div id="prompt-textarea" contenteditable="true"></div>
- <div style="text-align:center"><button type="button" data-testid="send-button" id="send">Send</button></div></form>
+ <form data-chatgpt-composer data-thread-find-composer onsubmit="return false">
+  <div class="ProseMirror" data-composer-markdown contenteditable="true" role="textbox" aria-multiline="true" aria-label="Ask ChatGPT"></div>
+  <div style="text-align:center"><button type="button" aria-label="Send" id="send" style="display:none">Send</button></div>
+  <!-- like the real site: an idle Stop button is always in the DOM -->
+  <button type="button" aria-label="Stop" id="idle-stop" style="display:none">Stop</button>
+ </form>
 </main></div>
 <script>
 const col = document.getElementById('col');
 const inl = (s) => s.replace(/\$([^$]+)\$/g, (_, t) => katex.renderToString(t, { throwOnError: false }));
-function addMsg(role, html) {
-  const d = document.createElement('div'); d.setAttribute('data-message-author-role', role);
-  if (role === 'assistant') { const m = document.createElement('div'); m.className = 'markdown prose'; m.innerHTML = html; d.appendChild(m); } else d.textContent = html;
+const composer = () => document.querySelector('div.ProseMirror[data-composer-markdown]:not([style*="display: none"])');
+function addUser(text) {
+  const d = document.createElement('div'); d.setAttribute('data-user-message-bubble', 'true'); d.textContent = text;
   col.appendChild(d); return d;
 }
+function addTurn() {
+  const t = document.createElement('div'); t.setAttribute('data-chatgpt-assistant-response', '');
+  const h = document.createElement('h4'); h.setAttribute('data-conversation-role', 'assistant'); h.textContent = 'ChatGPT said:';
+  const body = document.createElement('div'); body.setAttribute('data-response-body', '');
+  t.appendChild(h); t.appendChild(body); col.appendChild(t); return { turn: t, body };
+}
 if (/\/c\//.test(location.pathname)) {
-  addMsg('user', 'What is the Fourier series of a square wave?');
-  addMsg('assistant', [
+  addUser('What is the Fourier series of a square wave?');
+  const { body } = addTurn();
+  body.innerHTML = [
     '<p>Take the odd square wave $f(x) = 1$ on $(0, \\pi)$ and $-1$ on $(-\\pi, 0)$.</p>',
     '<p>Because it is odd, every cosine coefficient vanishes: $a_n = 0$.</p>',
     katex.renderToString('b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)', { displayMode: true }),
     '<p>So only odd $n$ survive, with $b_n = \\frac{4}{n\\pi}$:</p>',
     katex.renderToString('f(x) = \\frac{4}{\\pi}\\sum_{k=0}^{\\infty} \\frac{\\sin((2k+1)x)}{2k+1}', { displayMode: true }),
-  ].map(inl).join(''));
+  ].map(inl).join('');
+  document.querySelector('div[data-chatgpt-assistant-response]').setAttribute('data-final-response', '');
 }
 // Like ChatGPT: a temporary chat opens with an info pop-up over the chat box; while it's open nothing sends.
 if (location.search.includes('temporary-chat')) {
@@ -40,32 +60,55 @@ if (location.search.includes('temporary-chat')) {
   d.querySelector('button').onclick = () => d.remove();
   document.body.appendChild(d);
 }
+// The Send button only shows up while there is something to send.
+const sendBtn = document.getElementById('send');
+function refreshSend() {
+  const box = composer();
+  const has = !!(box && (box.textContent || '').trim());
+  sendBtn.style.display = has ? '' : 'none';
+  sendBtn.disabled = !has;
+}
+document.addEventListener('input', refreshSend);
+document.addEventListener('keyup', refreshSend);
+setInterval(refreshSend, 150);
 // fake model: answers whatever is typed, streaming, with a stop button meanwhile
 // (a question containing STUCKSEND is never sent from the chat box, like a composer that ignores us)
-document.getElementById('send').onclick = () => {
-  if (document.getElementById('tmp-info')) return;
-  const box = document.getElementById('prompt-textarea'); const q = box.textContent;
-  if (/STUCKSEND/.test(q)) return;
-  doSend(q);
-};
-// chatgpt.com/?q=… sends the question by itself
-const qParam = new URLSearchParams(location.search).get('q');
-if (qParam) setTimeout(() => doSend(qParam), 400);
 function doSend(q) {
   window.__lastQ = q;
-  const box = document.getElementById('prompt-textarea'); box.textContent = '';
-  addMsg('user', q.slice(0, 80));
+  const box = composer(); box.textContent = ''; refreshSend();
+  addUser(q.slice(0, 80));
   // like ChatGPT: a new saved chat (home page or a project's page) moves to its own address
   if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat')) {
     const proj = (location.pathname.match(/^\/g\/g-p-[^/]+/) || [''])[0];
     history.replaceState(null, '', `${proj}/c/${crypto.randomUUID()}`);
   }
   if (/FAILME/.test(q)) { const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong while generating the response.'; document.body.appendChild(a); return; }
-  const stop = document.createElement('button'); stop.dataset.testid = 'stop-button'; document.querySelector('form').appendChild(stop);
+  // like ChatGPT: a second (hidden) copy of the composer shows up after the first message
+  if (!document.getElementById('dup-composer')) {
+    const dup = document.createElement('div');
+    dup.id = 'dup-composer'; dup.className = 'ProseMirror'; dup.setAttribute('data-composer-markdown', '');
+    dup.setAttribute('contenteditable', 'true'); dup.setAttribute('role', 'textbox');
+    dup.style.cssText = 'display:none;position:absolute;left:-9999px';
+    document.body.appendChild(dup);
+  }
+  const stop = document.createElement('button'); stop.type = 'button'; stop.setAttribute('aria-label', 'Stop'); stop.textContent = 'Stop';
+  document.querySelector('form').appendChild(stop);
   const reply = /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
     ? '<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$, giving <strong>$b_n = 4/(n\\pi)$</strong>.</p>'
     : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
-  const msg = addMsg('assistant', ''); const md = msg.firstChild; let i = 0; const full = inl(reply);
-  const t = setInterval(() => { i += 600; md.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { md.innerHTML = full; clearInterval(t); stop.remove(); } }, 80);
+  const { turn, body } = addTurn();
+  let i = 0; const full = inl(reply);
+  const t = setInterval(() => { i += 600; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
 }
+// The real site sends from the form: clicking its Send button does nothing on its own.
+document.querySelector('form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (document.getElementById('tmp-info')) return;
+  const box = composer(); const q = (box.textContent || '').trim();
+  if (!q || /STUCKSEND/.test(q)) return;
+  doSend(q);
+});
+// chatgpt.com/?q=… sends the question by itself
+const qParam = new URLSearchParams(location.search).get('q');
+if (qParam) setTimeout(() => doSend(qParam), 400);
 </script></body></html>

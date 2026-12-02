@@ -48,10 +48,10 @@ const ok = (c, m) => {
 };
 const page = ctx.pages()[0] || (await ctx.newPage());
 await page.goto("https://chatgpt.com/c/abcdef12-3456-7890-abcd-ef1234567890");
-await page.waitForSelector('[data-message-author-role="assistant"] .katex-display');
+await page.waitForSelector('div[data-chatgpt-assistant-response] div[data-response-body] .katex-display');
 await page.waitForTimeout(1200);
 const S = (sel) => page.locator("margin-notes").locator(sel);
-const line = page.locator('[data-message-author-role="assistant"] p', { hasText: "cosine coefficient" });
+const line = page.locator('div[data-chatgpt-assistant-response] div[data-response-body] p', { hasText: "cosine coefficient" });
 const b = await line.boundingBox();
 await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 5 });
 await page.waitForTimeout(400);
@@ -77,7 +77,7 @@ ok(!!helper && (await page.evaluate(() => document.visibilityState)) === "visibl
 ok((await helper.evaluate(() => !!document.querySelector("margin-notes"))) === false, "no Margin UI inside the helper tab");
 const sentQ = await helper.evaluate(() => window.__lastQ || "");
 ok(/What is the Fourier series/.test(sentQ) && /THE ANSWER MY QUESTION IS ABOUT/.test(sentQ), "ChatGPT gets the whole conversation too, with the answer marked");
-ok((await page.locator('[data-message-author-role="user"]').count()) === 1, "main chat untouched");
+ok((await page.locator('div[data-user-message-bubble]').count()) === 1, "main chat untouched");
 const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
 ok(focused !== "IFRAME", `keyboard focus came back to the page (${focused})`);
 await page.waitForFunction(() => !document.querySelector("margin-notes").shadowRoot.querySelector(".card .foot input").disabled, null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
@@ -112,7 +112,7 @@ await pop.close();
 await page.waitForTimeout(500);
 ok(!/off/.test(await S(".mb-pill").textContent()), "and back on");
 // a ChatGPT-side error is reported with the step and ChatGPT's own message, and can be peeked at
-const line2 = page.locator('[data-message-author-role="assistant"] p', { hasText: "only odd" });
+const line2 = page.locator('div[data-chatgpt-assistant-response] div[data-response-body] p', { hasText: "only odd" });
 const b2 = await line2.boundingBox();
 await page.mouse.move(b2.x + 60, b2.y + b2.height / 2, { steps: 5 });
 await page.waitForTimeout(400);
@@ -133,7 +133,7 @@ ok(!!h2 && (await h2.evaluate(() => document.visibilityState)) === "visible", "S
 // and if ChatGPT's chat box won't send at all, Margin opens the question as a chatgpt.com/?q= link instead
 await page.bringToFront();
 await page.waitForTimeout(500);
-const line3 = page.locator('[data-message-author-role="assistant"] p', { hasText: "cosine coefficient" });
+const line3 = page.locator('div[data-chatgpt-assistant-response] div[data-response-body] p', { hasText: "cosine coefficient" });
 const b3 = await line3.boundingBox();
 await page.mouse.move(b3.x + 80, b3.y + b3.height / 2, { steps: 5 });
 await page.waitForTimeout(300);

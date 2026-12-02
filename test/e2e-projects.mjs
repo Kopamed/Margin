@@ -170,9 +170,9 @@ ok(!!(await stored("margin:claude:session_01AbCdEfGh23456789")), "notes saved fo
 
 // (d) a ChatGPT chat in a project: the helper asks on that project's page
 await page.goto(`https://chatgpt.com/g/g-p-test-physics/c/${GPT_CONV}`);
-await page.waitForSelector('[data-message-author-role="assistant"] .katex-display');
+await page.waitForSelector('div[data-chatgpt-assistant-response] div[data-response-body] .katex-display');
 await page.waitForTimeout(1000);
-const gptLine = () => page.locator('[data-message-author-role="assistant"] p', { hasText: "cosine coefficient" });
+const gptLine = () => page.locator('div[data-chatgpt-assistant-response] div[data-response-body] p', { hasText: "cosine coefficient" });
 await askAbout(gptLine(), "Why do only odd n survive?", "for even");
 const projHome = "https://chatgpt.com/g/g-p-test-physics/project";
 ok(pages.includes(projHome), "ChatGPT helper tab opened the project's page");
@@ -197,7 +197,7 @@ ok((await stored("saveGptHistory")) === true, "popup saves the history setting")
 await pop.close();
 await page.bringToFront();
 await page.goto(`https://chatgpt.com/c/${GPT_CONV}`);
-await page.waitForSelector('[data-message-author-role="assistant"] .katex-display');
+await page.waitForSelector('div[data-chatgpt-assistant-response] div[data-response-body] .katex-display');
 await page.waitForTimeout(1000);
 await askAbout(gptLine(), "Why do only odd n survive?", "for even");
 ok(pages.includes("https://chatgpt.com/"), "helper used https://chatgpt.com/ (saved chat)");

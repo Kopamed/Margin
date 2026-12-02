@@ -11,13 +11,17 @@
   if (window !== window.top) return;
   const SITE_NAME = /chatgpt\.com$/.test(location.hostname) ? "chatgpt" : /gemini\.google\.com$/.test(location.hostname) ? "gemini" : "claude";
   const SITE = {
+    // ChatGPT's 2026 markup (thanks to Kopamed): the composer is a ProseMirror editor
+    // (so is every answer), the site keeps a hidden copy of the composer, and the
+    // answer lives in a data-response-body inside an assistant turn that is marked
+    // final once it is done. Older selectors stay as fallbacks.
     chatgpt: {
-      composer: '#prompt-textarea, div[contenteditable="true"], textarea',
-      send: 'button[data-testid="send-button"], #composer-submit-button, button[aria-label*="Send" i]',
-      stop: 'button[data-testid="stop-button"], button[aria-label*="Stop" i]',
-      replies: '[data-message-author-role="assistant"]',
-      users: '[data-message-author-role="user"]',
-      body: ".markdown",
+      composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, div[contenteditable="true"], textarea',
+      send: 'button[aria-label="Send"], button[aria-label*="Send" i], button[data-testid="send-button"], #composer-submit-button',
+      stop: 'div[data-chatgpt-assistant-response]:not([data-final-response]), button[aria-label="Stop"], button[aria-label*="Stop" i], button[data-testid="stop-button"]',
+      replies: 'div[data-chatgpt-assistant-response], [data-message-author-role="assistant"]',
+      users: 'div[data-user-message-bubble], [data-message-author-role="user"]',
+      body: "div[data-response-body], .markdown",
     },
     // Gemini: Quill editor inside <rich-textarea>; while answering, its Send button
     // turns into "Stop response" (button.send-button.stop).
@@ -45,7 +49,13 @@
   // ---------------- in the helper tab ----------------
   function startWorker() {
     const $ = (s) => document.querySelector(s);
-    const first = (list) => list.split(/,(?![^\[]*\])/).map((x) => $(x.trim())).find(Boolean) || null;
+    // The site keeps hidden copies of its composer and of its buttons in the
+    // DOM, so only what is on screen can be typed into or clicked.
+    const visible = (e) => e.getClientRects().length > 0;
+    const first = (list) => {
+      const all = list.split(/,(?![^\[]*\])/).flatMap((x) => [...document.querySelectorAll(x.trim())]);
+      return all.find(visible) || null;
+    };
     const composer = () => first(SITE.composer);
     const sendBtn = () => first(SITE.send);
     const stopBtn = () => first(SITE.stop);
@@ -100,7 +110,6 @@
     const boxText = (b) => (b.tagName === "TEXTAREA" ? b.value : b.innerText || "").trim();
     // Anything the site shows as an error or a blocking dialog, so we can say what's wrong.
     // (Info panels like ChatGPT's "Temporary chat · This chat won't appear in history" are not problems.)
-    const visible = (e) => e.getClientRects().length > 0;
     const INFO = /temporary chat|won.t appear in history|incognito|memory|personali[sz]e/i;
     const pageProblem = () => {
       const sel = '[role="alert"], [class*="text-token-text-error"], [class*="error" i][class*="text" i], [role="alertdialog"] h2, [role="alertdialog"] p';
