@@ -162,6 +162,13 @@ svg.wires circle { opacity: .9; }
 }
 .line-flash.on { animation: lineflash 1.6s ease-out; }
 @keyframes lineflash { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+.welcome {
+  position: absolute; right: 16px; bottom: 60px; width: 300px; pointer-events: auto; background: var(--paper); border: 1px solid var(--line);
+  border-top: 3px solid var(--focus); border-radius: 12px; box-shadow: var(--shadow); padding: 12px 14px 10px; font-size: 13px; animation: pop .2s ease-out;
+}
+.welcome > b { font-size: 14px; }
+.welcome p { margin: 6px 0 10px; color: var(--ink); line-height: 1.5; }
+.welcome .row { gap: 10px; }
 .toast {
   position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); pointer-events: auto;
   background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 10px; font-size: 13px; box-shadow: var(--shadow);

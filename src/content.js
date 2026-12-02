@@ -571,6 +571,7 @@ const __marginMain = () => {
     return best;
   }
   function openComposer(lineEl, msg, quote) {
+    if (!welcomed) doneWelcome(); // you found it
     closeComposer();
     hoverMark.classList.remove("on");
     hoverLine = null;
@@ -1786,10 +1787,35 @@ const __marginMain = () => {
   // The bar says the one thing worth saying: off, can't find answers, or an update.
   let noticeKey = "";
   let lastAllMin = null;
+  // ---------- the first time: one short explanation, then out of the way ----------
+  let welcomed = true;
+  chrome.storage.local.get("welcomed").then((r) => ((welcomed = !!r.welcomed), schedule())).catch(() => {});
+  let welcomeEl = null;
+  function maybeWelcome(found) {
+    if (welcomed || hidden || !convKey || !found || welcomeEl || store.notes.length) return;
+    welcomeEl = h(
+      "div",
+      "welcome",
+      `<b>✎ Margin is on</b>
+      <p>Stuck on one line? <b>Double-click it</b> and ask about just that line. The answer appears right beside it, as a note you can move, pin and colour.</p>
+      <div class="row"><span class="hint">Your notes live in ✎ Margin, bottom right.</span><button class="send" data-act="ok">Got it</button></div>`
+    );
+    welcomeEl.querySelector('[data-act="ok"]').onclick = doneWelcome;
+    root.appendChild(welcomeEl);
+  }
+  function doneWelcome() {
+    welcomed = true;
+    if (welcomeEl) welcomeEl.remove();
+    welcomeEl = null;
+    chrome.storage.local.set({ welcomed: true }).catch(() => {});
+  }
+
   function updateBarChrome() {
     if (!bar) return;
     bar.setVisible(!!convKey);
     const found = site.assistantMessages().length;
+    maybeWelcome(found);
+    if (welcomeEl && hidden) doneWelcome();
     let notice = null;
     if (hidden) notice = { text: `Margin is off on ${site.label}`, badge: "off", action: { label: "Turn on", run: () => setEnabled(true) } };
     else if (!store.notes.length && !found && convKey)

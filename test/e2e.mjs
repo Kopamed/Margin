@@ -122,6 +122,7 @@ await page.mouse.move(700, 120);
 await page.waitForTimeout(1200);
 const hostOk = await page.evaluate(() => !!document.querySelector("margin-notes"));
 ok(hostOk, "extension injected its UI on claude.ai");
+ok(await page.locator("margin-notes").locator(".welcome").isVisible(), "a first-time explanation says what to do");
 
 const S = (sel) => page.locator("margin-notes").locator(sel);
 const glide = async (loc, opts = {}) => {
@@ -147,6 +148,7 @@ await shot("1-hover");
 await dbl();
 await page.waitForTimeout(400);
 ok(await S(".compose textarea").isVisible(), "double-clicking the line opens the composer");
+ok((await S(".welcome").count()) === 0, "and it goes away once you've found the trick");
 ok(await page.evaluate(() => getSelection().toString() === ""), "no word left selected by the double-click");
 ok(await S(".sel-chip").isHidden(), "no 'Ask about this' chip from the double-click");
 await page.keyboard.type("Where does the minus sign come from?", { delay: record ? 45 : 0 });
