@@ -35,7 +35,7 @@ Margin works like pen and paper instead:
   - **ChatGPT:** into a *temporary chat* (ChatGPT doesn't save those to your history) in one ChatGPT helper tab that Margin opens in the background, right next to your tab. The bubble is the copy you keep.
 - **Your main chat stays clean.** Nothing is added to the conversation you're studying. (Want it there anyway? Every note has *Ask in the main chat*, which drops a proper quote into the chat box for you.)
 - **Math renders properly** (KaTeX bundled), and notes follow light and dark mode.
-- **Notes are remembered** per chat in your browser, so they're still there tomorrow.
+- **Kept bubbles are remembered** per chat in your browser, so they're still there tomorrow. The ⧉ button copies a bubble's Q&A.
 
 ## Install
 
@@ -46,7 +46,9 @@ Margin works like pen and paper instead:
 3. Click **Load unpacked** and pick the unzipped folder.
 4. Open any chat on [claude.ai](https://claude.ai) or [chatgpt.com](https://chatgpt.com), hover a line, tap **+**.
 
-Updating: unzip the new version over the old folder, then hit ↻ on Margin in `chrome://extensions` and reload your chat tab.
+Updating: Margin tells you when a new version is out (a small **update** badge in the corner and in the toolbar popup). Unzip the new version over the old folder, hit ↻ on Margin in `chrome://extensions` and reload your chat tab.
+
+The toolbar button turns Margin on or off per site and has a *Report a problem* link.
 
 Works in Chrome, Edge, Brave, Arc and other Chromium browsers.
 
@@ -79,7 +81,8 @@ your claude.ai tab
 - `src/claude-api.js`: the only file that talks to claude.ai's API. If that API ever stops working, Margin automatically asks in a background claude.ai tab instead, so answers keep coming.
 - `src/helper.js` + `src/background.js`: the helper tab. ChatGPT's private API needs browser challenge tokens, so on ChatGPT Margin always uses ChatGPT's own page in a background tab, exactly as if you typed there (and on Claude only as a fallback).
 - If Margin can't find the answers on a page (sites change their markup), the pill in the corner says so; click it to copy a debug report (page structure only, never your chat text) and paste it in an issue.
-- `src/ui-css.js`: styles, isolated in a shadow root so they never clash with claude.ai.
+- `src/ui-css.js`: styles, isolated in a shadow root so they never clash with the site.
+- `src/popup.*`: the toolbar popup. The background also checks GitHub twice a day for a newer release (no other network calls).
 
 The prompt for each note asks Claude for a margin-sized reply (about 120 words, focused only on that line). Follow-ups continue the same branch, so Claude remembers what you already asked about that line.
 

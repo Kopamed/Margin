@@ -11,11 +11,12 @@ const URLS = {
 const siteOf = (sender) => (/^https:\/\/([a-z0-9-]+\.)*chatgpt\.com\//.test(sender.url || sender.origin + "/") ? "chatgpt" : "claude");
 // per site: which tab is the helper, and which bubble's chat it currently holds
 let state = { chatgpt: { workerTabId: null, heldKey: null }, claude: { workerTabId: null, heldKey: null } };
+const IDLE_MINUTES = 10;
 const ready = new Map(); // tabId -> { promise, resolve }
 let queue = Promise.resolve();
 
 const loadState = chrome.storage.session
-  .get("gpt")
+  .get("helpers")
   .then((r) => r.helpers && (state = { ...state, ...r.helpers }))
   .catch(() => {});
 const saveState = () => chrome.storage.session.set({ helpers: state }).catch(() => {});
@@ -71,6 +72,7 @@ function relay(tabId, msg) {
 
 async function ask(msg, originTab, site) {
   await loadState;
+  chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES }); // pushed back on every question
   const st = state[site];
   const reuse = st.heldKey === msg.key && (await tabAlive(st.workerTabId));
   if (!reuse) await freshChat(st, URLS[site], originTab);
@@ -143,4 +145,53 @@ chrome.tabs.onRemoved.addListener((id) => {
     }
   }
   ready.delete(id);
+});
+
+// Close the helper tabs after a while without questions, so they don't pile up.
+chrome.alarms.onAlarm.addListener(async (a) => {
+  if (a.name !== "helper-idle") return;
+  await loadState;
+  for (const st of Object.values(state)) {
+    if (st.workerTabId != null && (await tabAlive(st.workerTabId))) {
+      try {
+        const tab = await chrome.tabs.get(st.workerTabId);
+        if (!tab.active) await chrome.tabs.remove(st.workerTabId); // never close it while you're looking at it
+      } catch {}
+    }
+  }
+});
+
+// ---------- update check ----------
+// Margin is installed from a zip, so the browser can't update it. Once in a
+// while it asks GitHub for the newest release and tells you if there is one.
+const RELEASES = "https://api.github.com/repos/fakitson/margin/releases/latest";
+const newer = (a, b) => {
+  const pa = String(a).replace(/^v/, "").split(".").map(Number);
+  const pb = String(b).replace(/^v/, "").split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
+};
+async function status(force) {
+  const version = chrome.runtime.getManifest().version;
+  let { upd } = await chrome.storage.local.get("upd").catch(() => ({}));
+  if (force || !upd || Date.now() - upd.checkedAt > 12 * 3600 * 1000) {
+    try {
+      const r = await fetch(RELEASES, { headers: { accept: "application/vnd.github+json" } });
+      if (r.ok) {
+        const j = await r.json();
+        upd = { latest: j.tag_name, url: j.html_url, checkedAt: Date.now() };
+        chrome.storage.local.set({ upd });
+      }
+    } catch {
+      /* offline or rate-limited: try again later */
+    }
+  }
+  const latest = upd && upd.latest;
+  return { version, latest, updateUrl: upd && upd.url, updateAvailable: !!latest && newer(latest, version) };
+}
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg && msg.type === "margin-status") {
+    status(msg.force).then(reply);
+    return true;
+  }
 });

@@ -19,6 +19,11 @@ execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyo
 const frames = [];
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://chatgpt.com").pathname;
+  if (p === "/repos/fakitson/margin/releases/latest") {
+    // stand-in for GitHub: pretend a newer version exists
+    res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
+    return res.end(JSON.stringify({ tag_name: "v9.9.9", html_url: "https://github.com/fakitson/margin/releases/tag/v9.9.9" }));
+  }
   if (p.startsWith("/__mock/")) {
     const f = path.join(ext, "vendor/katex", path.basename(p));
     res.writeHead(200, { "content-type": f.endsWith(".css") ? "text/css" : "text/javascript" });
@@ -35,7 +40,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
   headless: true,
   viewport: { width: 1680, height: 940 },
   ignoreHTTPSErrors: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
 });
 const ok = (c, m) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
@@ -79,6 +84,23 @@ ok(cardBox.x > 600, `bubble sits beside the answer, not over the sidebar (x=${Ma
 await S('[data-act="del"]').click();
 await page.waitForTimeout(300);
 ok((await S(".card").count()) === 0, "closing the bubble removes it");
+// the corner pill says when a newer version is on GitHub
+ok(/update/.test(await S(".pill").innerText()), "pill shows 'update' when a newer release exists");
+// the toolbar popup can switch Margin off for this site
+const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+const extId = new URL(sw.url()).host;
+const pop = await ctx.newPage();
+await pop.goto(`chrome-extension://${extId}/src/popup.html`);
+await pop.waitForTimeout(500);
+ok(/v9\.9\.9 is out/.test(await pop.locator("#upd").innerText()), "popup shows the update notice");
+await pop.locator("#chatgpt").click();
+await page.bringToFront();
+await page.waitForTimeout(500);
+ok(/off/.test(await S(".pill").innerText()), "switching ChatGPT off in the popup turns Margin off on the page");
+await pop.locator("#chatgpt").click();
+await pop.close();
+await page.waitForTimeout(500);
+ok(!/off/.test(await S(".pill").innerText()), "and back on");
 // a ChatGPT-side error is reported with the step and ChatGPT's own message, and can be peeked at
 const line2 = page.locator('[data-message-author-role="assistant"] p', { hasText: "only odd" });
 const b2 = await line2.boundingBox();

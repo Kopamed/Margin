@@ -606,6 +606,7 @@ const __marginMain = () => {
         <input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/>
         ${link}
         <button class="icon keep${note.kept ? " on" : ""}" data-act="keep" title="${note.kept ? "Kept: stays here next time you open this chat" : "Keep this bubble on the page"}">${note.kept ? "📌 Kept" : "📌 Keep"}</button>
+        <button class="icon" data-act="copy" title="Copy this answer">⧉</button>
         <button class="icon" data-act="del" title="Close">✕</button>
       </div>`;
     card.querySelector(".quote").onclick = () => {
@@ -627,6 +628,10 @@ const __marginMain = () => {
       save();
       store.notes.forEach((n) => renderNote(n));
       schedule();
+    };
+    card.querySelector('[data-act="copy"]').onclick = () => {
+      const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
+      navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("Couldn't copy."));
     };
     const peekBtn = card.querySelector('[data-act="peek"]');
     if (peekBtn)
@@ -684,7 +689,8 @@ const __marginMain = () => {
     pill.style.display = convKey ? "flex" : "none";
     const found = site.assistantMessages().length;
     pill.dataset.debug = !hidden && !count && !found ? "1" : "";
-    pill.innerHTML = hidden ? `✎ Margin <b>off</b>` : pill.dataset.debug ? `✎ Margin · can't find ${site.label}'s answers · <b>click to copy debug info</b>` : `✎ Margin${count ? ` · <b>${count}</b> note${count > 1 ? "s" : ""}` : " · hover a line, tap <b>+</b>"}`;
+    const upd = update ? ` · <span class="upd" title="Margin ${esc(update.latest)} is out">update ↗</span>` : "";
+    pill.innerHTML = (hidden ? `✎ Margin <b>off</b>` : pill.dataset.debug ? `✎ Margin · can't find ${site.label}'s answers · <b>click to copy debug info</b>` : `✎ Margin${count ? ` · <b>${count}</b> note${count > 1 ? "s" : ""}` : " · hover a line, tap <b>+</b>"}`) + upd;
 
     let wiresSvg = "";
     const items = [];
@@ -812,7 +818,38 @@ const __marginMain = () => {
     }
     return lines.join("\n"); // structure only, never the text of your chats
   }
-  pill.addEventListener("click", () => {
+  // On/off per site, shared with the toolbar popup.
+  function setHidden(v) {
+    hidden = v;
+    if (hidden) {
+      closeComposer();
+      tap.style.display = "none";
+      selChip.style.display = "none";
+      hoverMark.style.display = "none";
+    }
+    schedule();
+  }
+  const readEnabled = (enabled) => ({ claude: true, chatgpt: true, ...(enabled || {}) })[site.name];
+  chrome.storage.local.get("enabled").then(({ enabled }) => setHidden(!readEnabled(enabled))).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area === "local" && ch.enabled) setHidden(!readEnabled(ch.enabled.newValue));
+  });
+  let update = null;
+  chrome.runtime
+    .sendMessage({ type: "margin-status" })
+    .then((st) => {
+      if (st && st.updateAvailable) {
+        update = st;
+        schedule();
+      }
+    })
+    .catch(() => {});
+
+  pill.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest(".upd")) {
+      window.open(update.updateUrl, "_blank", "noopener");
+      return;
+    }
     if (pill.dataset.debug) {
       navigator.clipboard.writeText(debugReport()).then(
         () => toast("Debug info copied (page structure only, no chat text). Paste it to whoever is helping you."),
@@ -820,9 +857,10 @@ const __marginMain = () => {
       );
       return;
     }
-    hidden = !hidden;
-    if (hidden) closeComposer();
-    schedule();
+    chrome.storage.local
+      .get("enabled")
+      .then(({ enabled }) => chrome.storage.local.set({ enabled: { claude: true, chatgpt: true, ...(enabled || {}), [site.name]: hidden } }))
+      .catch(() => setHidden(!hidden));
   });
   document.addEventListener(
     "keydown",

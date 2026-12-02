@@ -102,6 +102,7 @@ svg.wires circle { opacity: .9; }
 }
 .pill b { color: var(--focus); }
 .pill:hover { color: var(--ink); }
+.pill .upd { color: #fff; background: var(--focus); border-radius: 999px; padding: 0 7px; font-weight: 600; }
 .toast {
   position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); pointer-events: auto;
   background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 10px; font-size: 13px; box-shadow: var(--shadow);

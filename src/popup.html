@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Margin</title>
+<style>
+  :root { --bg: #fffdf8; --ink: #23211c; --muted: #6f6a60; --line: #e7e1d4; --chip: #f3eee2; --accent: #c96442; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #262624; --ink: #ece8df; --muted: #a39e93; --line: #45423c; --chip: #34322e; --accent: #e08a67; } }
+  body { margin: 0; width: 300px; background: var(--bg); color: var(--ink); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+  header img { width: 28px; height: 28px; }
+  header b { font-size: 15px; }
+  header span { color: var(--muted); margin-left: auto; font-size: 12px; }
+  .upd { display: none; margin: 0 12px 8px; padding: 8px 10px; border-radius: 8px; background: var(--accent); color: #fff; }
+  .upd a { color: #fff; font-weight: 600; }
+  .upd small { display: block; opacity: .9; margin-top: 2px; }
+  section { padding: 8px 16px; border-top: 1px solid var(--line); }
+  label { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; cursor: pointer; }
+  input[type=checkbox] { appearance: none; width: 34px; height: 20px; border-radius: 10px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; margin: 0; }
+  input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+  input[type=checkbox]:checked { background: var(--accent); }
+  input[type=checkbox]:checked::after { left: 16px; }
+  ul { margin: 4px 0; padding-left: 18px; color: var(--muted); }
+  kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font: 11px ui-monospace, monospace; color: var(--ink); }
+  footer { display: flex; gap: 14px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+  footer a, .upd a { text-decoration: none; }
+  footer a { color: var(--muted); }
+  footer a:hover { color: var(--ink); }
+</style>
+</head>
+<body>
+  <header><img src="../icons/48.png" alt=""><b>Margin</b><span id="ver"></span></header>
+  <div class="upd" id="upd"></div>
+  <section>
+    <label>On claude.ai <input type="checkbox" id="claude"></label>
+    <label>On chatgpt.com <input type="checkbox" id="chatgpt"></label>
+  </section>
+  <section>
+    <ul>
+      <li>Hover a line of an answer, tap <b>+</b></li>
+      <li>Or select some words, or press <kbd>Alt</kbd>+<kbd>Q</kbd></li>
+      <li><b>✕</b> closes a bubble, <b>📌 Keep</b> keeps it on that line</li>
+    </ul>
+  </section>
+  <footer>
+    <a href="https://github.com/fakitson/margin" target="_blank">⭐ Star on GitHub</a>
+    <a id="issue" href="https://github.com/fakitson/margin/issues/new" target="_blank">Report a problem</a>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>

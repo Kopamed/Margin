@@ -1,0 +1,26 @@
+// Toolbar popup: on/off per site, version and update notice, links.
+const $ = (id) => document.getElementById(id);
+const DEFAULTS = { claude: true, chatgpt: true };
+
+chrome.storage.local.get("enabled").then(({ enabled }) => {
+  const on = { ...DEFAULTS, ...(enabled || {}) };
+  for (const site of ["claude", "chatgpt"]) {
+    $(site).checked = on[site];
+    $(site).onchange = () => {
+      on[site] = $(site).checked;
+      chrome.storage.local.set({ enabled: on });
+    };
+  }
+});
+
+chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
+  if (!s) return;
+  $("ver").textContent = `v${s.version}`;
+  const body = `Margin v${s.version}\nBrowser: ${navigator.userAgent}\n\nWhat happened:\n`;
+  $("issue").href = `https://github.com/fakitson/margin/issues/new?body=${encodeURIComponent(body)}`;
+  if (s.updateAvailable) {
+    const u = $("upd");
+    u.style.display = "block";
+    u.innerHTML = `<a href="${s.updateUrl}" target="_blank">${s.latest} is out. Get it →</a><small>Unzip over your Margin folder, then click ↻ on Margin in the extensions page.</small>`;
+  }
+});
