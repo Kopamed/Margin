@@ -115,18 +115,25 @@ const glide = async (loc, opts = {}) => {
   await page.mouse.move(b.x + (opts.dx ?? b.width / 2), b.y + b.height / 2, { steps: 25 });
 };
 
-// 1) hover the moment equation, tap "+", ask a question
+const dbl = async () => {
+  const p = await page.evaluate(() => [window.__mx || 0, window.__my || 0]);
+  await page.mouse.dblclick(p[0], p[1]);
+};
+await page.evaluate(() => addEventListener("mousemove", (e) => ((window.__mx = e.clientX), (window.__my = e.clientY)), true));
+
+// 1) hover the moment equation, double-click it, ask a question
 const momentEq = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " .katex-display").first();
 await momentEq.scrollIntoViewIfNeeded();
 await glide(momentEq, { dx: 120 });
 await page.waitForTimeout(500);
-ok(await S(".tap").isVisible(), "hovering a line shows the + button");
+await page.waitForTimeout(800);
+ok((await S(".hover-mark.on").count()) === 1, "hovering a line highlights it");
 await shot("1-hover");
-await glide(S(".tap"));
-await page.waitForTimeout(250);
-await S(".tap").click();
+await dbl();
 await page.waitForTimeout(400);
-ok(await S(".compose textarea").isVisible(), "tapping + opens the inline composer");
+ok(await S(".compose textarea").isVisible(), "double-clicking the line opens the composer");
+ok(await page.evaluate(() => getSelection().toString() === ""), "no word left selected by the double-click");
+ok(await S(".sel-chip").isHidden(), "no 'Ask about this' chip from the double-click");
 await page.keyboard.type("Where does the minus sign come from?", { delay: record ? 45 : 0 });
 await page.waitForTimeout(300);
 await shot("2-compose");
@@ -141,8 +148,7 @@ ok(true, "answer streamed into a margin note");
 const bc = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "no deflection and no slope" });
 await glide(bc, { dx: 200 });
 await page.waitForTimeout(400);
-await glide(S(".tap"));
-await S(".tap").click();
+await dbl();
 await page.waitForTimeout(500);
 await glide(S('.chips button:has-text("Why?")'));
 await page.waitForTimeout(300);
@@ -169,16 +175,19 @@ const completions = calls.filter((c) => c.startsWith("completion"));
 ok(completions.length === 3, `3 questions sent through claude.ai (${completions.join(", ")})`);
 ok(completions[0].includes("00000000") && completions[1].includes("00000000") && !completions[2].includes("00000000"), "each line is its own branch, follow-up continues its branch");
 
-// 4) text selection chip
+// 4) dragging over a few words still offers "Ask about this"
 const tipP = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "8 times larger" });
-await tipP.scrollIntoViewIfNeeded();
-await tipP.selectText();
-await page.mouse.up();
+await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
 await page.waitForTimeout(300);
 const box = await tipP.boundingBox();
-await page.mouse.move(box.x + 10, box.y + 5);
+await page.mouse.move(box.x + 40, box.y + box.height / 2);
+await page.mouse.down();
+await page.mouse.move(box.x + 300, box.y + box.height / 2, { steps: 8 });
 await page.mouse.up();
 await page.waitForTimeout(300);
+ok(await S(".sel-chip").isVisible(), "drag-selecting words shows 'Ask about this'");
+await page.mouse.click(box.x + 5, box.y - 40);
+await page.waitForTimeout(200);
 
 // 5) kept bubbles survive a reload, closed/unkept ones don't
 await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));

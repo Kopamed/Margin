@@ -1,5 +1,5 @@
-// Margin: tap any line of a Claude answer, ask about just that line, and get a
-// short answer pinned next to it as a margin note.
+// Margin: double-click any line of a Claude or ChatGPT answer, ask about just
+// that line, and get a short answer right next to it.
 const __marginMain = () => {
   if (window !== window.top || window.__marginLoaded) return; // frames run nothing here
   window.__marginLoaded = true;
@@ -116,6 +116,17 @@ const __marginMain = () => {
 
   let domGen = 0;
   const linesCache = new WeakMap();
+  // Selected text, with math turned back into TeX instead of KaTeX's jumbled letters.
+  function selectionText(sel) {
+    try {
+      const div = document.createElement("div");
+      div.appendChild(sel.getRangeAt(0).cloneContents());
+      const t = lineText(div);
+      if (t) return t;
+    } catch {}
+    return norm(sel.toString());
+  }
+
   function linesOf(msg) {
     const c = linesCache.get(msg);
     if (c && c.gen === domGen) return c.lines;
@@ -238,14 +249,12 @@ const __marginMain = () => {
   const wires = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   wires.setAttribute("class", "wires");
   const hoverMark = h("div", "hover-mark");
-  const tap = h("div", "tap", "+");
-  tap.title = "Ask about this line (Alt+Q)";
   const selChip = h("div", "sel-chip", "Ask about this ✦");
   const pill = h("div", "pill");
   clip.append(wires, hoverMark);
-  root.append(clip, tap, selChip, pill);
+  root.append(clip, selChip, pill);
   shadow.appendChild(root);
-  [tap, selChip, hoverMark].forEach((e) => (e.style.display = "none"));
+  [selChip, hoverMark].forEach((e) => (e.style.display = "none"));
   const mount = () => {
     if (!host.isConnected) document.documentElement.appendChild(host);
   };
@@ -300,50 +309,68 @@ const __marginMain = () => {
     if (!lines.includes(el)) el = lines.find((l) => l.contains(el) || el.contains(l)) || null;
     return el ? { el, msg } : null;
   }
-  function showTap(hit) {
+  // Hover: a soft highlight glides to the line under the mouse.
+  // Double-click the line to ask about it.
+  let hintUses = 0; // after a few double-clicks you know the trick; stop showing the hint
+  chrome.storage.local.get("dblUses").then((r) => (hintUses = r.dblUses || 0)).catch(() => {});
+  function showHover(hit) {
     clearTimeout(hideTimer);
+    const same = hoverLine && hoverLine.el === hit.el;
     hoverLine = hit;
     const r = hit.el.getBoundingClientRect();
-    const mr = hit.msg.getBoundingClientRect();
-    Object.assign(hoverMark.style, { display: "block", left: `${r.left - 6}px`, top: `${r.top - 2}px`, width: `${r.width + 12}px`, height: `${r.height + 4}px` });
-    const lineH = Math.min(r.height, 28);
-    Object.assign(tap.style, { display: "flex", left: `${Math.max(4, mr.left - 34)}px`, top: `${r.top + lineH / 2 - 12}px` });
+    Object.assign(hoverMark.style, { display: "block", left: `${r.left - 8}px`, top: `${r.top - 3}px`, width: `${r.width + 16}px`, height: `${r.height + 6}px` });
+    hoverMark.classList.toggle("hint", hintUses < 3);
+    if (!same) {
+      hoverMark.classList.remove("on");
+      requestAnimationFrame(() => hoverMark.classList.add("on"));
+    }
   }
-  function hideTapSoon() {
+  function hideHoverSoon() {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
-      tap.style.display = "none";
-      hoverMark.style.display = "none";
+      hoverMark.classList.remove("on");
       hoverLine = null;
-    }, 350);
+    }, 180);
   }
+  const hitAt = (e) => {
+    let hit = lineAt(e.target);
+    if (!hit) {
+      // something transparent may sit on top of the text; look underneath it
+      for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+        if (el === host || el === document.body || el === document.documentElement) continue;
+        if ((hit = lineAt(el))) break;
+      }
+    }
+    return hit;
+  };
   window.addEventListener(
     "mousemove",
     (e) => {
-      if (!convKey || hidden) return;
-      const path = e.composedPath();
-      if (path.includes(tap)) return clearTimeout(hideTimer);
-      let hit = lineAt(e.target);
-      if (!hit) {
-        // something transparent may sit on top of the text; look underneath it
-        for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
-          if (el === host || el === document.body || el === document.documentElement) continue;
-          if ((hit = lineAt(el))) break;
-        }
-      }
-      if (hit) showTap(hit);
-      else if (hoverLine) hideTapSoon();
+      if (!convKey || hidden || composer) return hoverLine && hideHoverSoon();
+      const hit = hitAt(e);
+      if (hit) showHover(hit);
+      else if (hoverLine) hideHoverSoon();
     },
     { passive: true, capture: true }
   );
-  tap.addEventListener("mousedown", (e) => e.preventDefault());
-  tap.addEventListener("click", () => {
-    if (hoverLine) openComposer(hoverLine.el, hoverLine.msg, lineText(hoverLine.el));
-  });
+  window.addEventListener(
+    "dblclick",
+    (e) => {
+      if (!convKey || hidden || e.composedPath().includes(host)) return;
+      const hit = hitAt(e);
+      if (!hit) return;
+      getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
+      selChip.style.display = "none";
+      openComposer(hit.el, hit.msg, lineText(hit.el));
+      hintUses++;
+      chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
+    },
+    true
+  );
 
   let selHit = null;
   document.addEventListener("mouseup", (e) => {
-    if (e.composedPath().includes(host)) return;
+    if (e.composedPath().includes(host) || e.detail >= 2) return; // double/triple clicks aren't "select some words"
     setTimeout(() => {
       const sel = getSelection();
       const text = sel && norm(sel.toString());
@@ -354,7 +381,7 @@ const __marginMain = () => {
       const start = sel.getRangeAt(0).startContainer;
       const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
       if (!hit) return (selChip.style.display = "none");
-      selHit = { ...hit, quote: text.slice(0, 600) };
+      selHit = { ...hit, quote: selectionText(sel).slice(0, 600) };
       const r = sel.getRangeAt(0).getBoundingClientRect();
       Object.assign(selChip.style, { display: "block", left: `${r.left + r.width / 2 - 60}px`, top: `${r.top - 36}px` });
     }, 0);
@@ -373,8 +400,8 @@ const __marginMain = () => {
   }
   function openComposer(lineEl, msg, quote) {
     closeComposer();
-    tap.style.display = "none";
-    hoverMark.style.display = "none";
+    hoverMark.classList.remove("on");
+    hoverLine = null;
     const accent = COLORS[store.notes.length % COLORS.length];
     const card = h("div", "card");
     card.style.setProperty("--accent", accent);
@@ -690,7 +717,7 @@ const __marginMain = () => {
     const found = site.assistantMessages().length;
     pill.dataset.debug = !hidden && !count && !found ? "1" : "";
     const upd = update ? ` · <span class="upd" title="Margin ${esc(update.latest)} is out">update ↗</span>` : "";
-    pill.innerHTML = (hidden ? `✎ Margin <b>off</b>` : pill.dataset.debug ? `✎ Margin · can't find ${site.label}'s answers · <b>click to copy debug info</b>` : `✎ Margin${count ? ` · <b>${count}</b> note${count > 1 ? "s" : ""}` : " · hover a line, tap <b>+</b>"}`) + upd;
+    pill.innerHTML = (hidden ? `✎ Margin <b>off</b>` : pill.dataset.debug ? `✎ Margin · can't find ${site.label}'s answers · <b>click to copy debug info</b>` : `✎ Margin${count ? ` · <b>${count}</b> note${count > 1 ? "s" : ""}` : " · <b>double-click</b> a line to ask"}`) + upd;
 
     let wiresSvg = "";
     const items = [];
@@ -823,9 +850,9 @@ const __marginMain = () => {
     hidden = v;
     if (hidden) {
       closeComposer();
-      tap.style.display = "none";
       selChip.style.display = "none";
-      hoverMark.style.display = "none";
+      hoverMark.classList.remove("on");
+      hoverLine = null;
     }
     schedule();
   }
@@ -876,7 +903,7 @@ const __marginMain = () => {
           if (hit) {
             e.preventDefault();
             selChip.style.display = "none";
-            return openComposer(hit.el, hit.msg, text.slice(0, 600));
+            return openComposer(hit.el, hit.msg, selectionText(sel).slice(0, 600));
           }
         }
         if (hoverLine) {

@@ -31,7 +31,7 @@ jobs:
         run: |
           gh release create "${{ steps.v.outputs.tag }}" dist/margin.zip dist/margin-firefox.zip --target "$GITHUB_SHA" \
             --title "Margin ${{ steps.v.outputs.tag }}" \
-            --notes "**Install:** download \`margin.zip\` below and unzip it. Open \`chrome://extensions\` (or \`edge://extensions\`), turn on Developer mode, click **Load unpacked** and pick the folder. Then open a chat on claude.ai or chatgpt.com, hover a line and tap **+** (or press Alt+Q).
+            --notes "**Install:** download \`margin.zip\` below and unzip it. Open \`chrome://extensions\` (or \`edge://extensions\`), turn on Developer mode, click **Load unpacked** and pick the folder. Then open a chat on claude.ai or chatgpt.com, double-click any line of an answer.
 
           **Firefox (experimental):** download \`margin-firefox.zip\`, open \`about:debugging#/runtime/this-firefox\`, click **Load Temporary Add-on** and pick the zip. Then click the puzzle icon and allow Margin on claude.ai / chatgpt.com.
 

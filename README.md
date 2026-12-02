@@ -4,11 +4,11 @@
 
 # Margin
 
-**Tap any line of a Claude or ChatGPT answer. Ask about just that line. Get a short answer right next to it.**
+**Double-click any line of a Claude or ChatGPT answer. Ask about just that line. Get a short answer right next to it.**
 
 A free, open-source Chrome extension for studying with Claude and ChatGPT, built for long derivations where one confusing step shouldn't cost you the whole page.
 
-<img src="docs/demo.gif" alt="Hovering a line in a Claude answer, tapping +, asking 'Where does the minus sign come from?' and getting a short note pinned beside the equation" width="900">
+<img src="docs/demo.gif" alt="Double-clicking a line in a Claude answer, asking 'Where does the minus sign come from?' and getting a short note pinned beside the equation" width="900">
 
 </div>
 
@@ -20,7 +20,7 @@ In a normal chat you scroll to the bottom, paste the line, explain which one you
 
 Margin works like pen and paper instead:
 
-- **Hover any line → tap `+` (or press `Alt+Q`) → ask.** Equations, list items, table rows, code blocks, anything.
+- **Double-click any line → ask.** Equations, list items, table rows, code blocks, anything. The line under your mouse is softly highlighted so you know what you'll be asking about.
 - **Short answers, right where you asked.** They land as a note in the margin, wired to the exact line, not as a new wall of text at the bottom.
 - **Branch as much as you want.** Every line gets its own note, every note can take follow-ups. All your trains of thought stay visible on the same page.
 - **Close it or keep it.** A bubble is gone when you close it. Hit 📌 *Keep* and it stays on that line next time you open the chat.
@@ -44,7 +44,7 @@ Margin works like pen and paper instead:
 1. [**Download margin.zip**](https://github.com/fakitson/margin/releases/latest/download/margin.zip) and unzip it.
 2. Open `chrome://extensions` and switch on **Developer mode** (top right).
 3. Click **Load unpacked** and pick the unzipped folder.
-4. Open any chat on [claude.ai](https://claude.ai) or [chatgpt.com](https://chatgpt.com), hover a line, tap **+**.
+4. Open any chat on [claude.ai](https://claude.ai) or [chatgpt.com](https://chatgpt.com), double-click a line.
 
 Updating: Margin tells you when a new version is out (a small **update** badge in the corner and in the toolbar popup). Unzip the new version over the old folder, hit ↻ on Margin in `chrome://extensions` and reload your chat tab.
 

@@ -55,10 +55,10 @@ const line = page.locator('[data-message-author-role="assistant"] p', { hasText:
 const b = await line.boundingBox();
 await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 5 });
 await page.waitForTimeout(400);
-ok(await S(".tap").isVisible(), "hovering a ChatGPT line shows the + button");
-const tapBox = await S(".tap").boundingBox();
-ok(tapBox.x > 260, `+ sits next to the answer, not over the sidebar (x=${Math.round(tapBox.x)})`);
-await S(".tap").click();
+ok((await S(".hover-mark.on").count()) === 1, "hovering a ChatGPT line highlights it");
+const markBox = await S(".hover-mark").boundingBox();
+ok(markBox.x > 260, `highlight sits on the answer, not the sidebar (x=${Math.round(markBox.x)})`);
+await page.mouse.dblclick(b.x + 100, b.y + b.height / 2);
 await page.keyboard.type("Why do only odd n survive?");
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("for even")').waitFor({ timeout: 30000 });
@@ -106,7 +106,7 @@ const line2 = page.locator('[data-message-author-role="assistant"] p', { hasText
 const b2 = await line2.boundingBox();
 await page.mouse.move(b2.x + 60, b2.y + b2.height / 2, { steps: 5 });
 await page.waitForTimeout(400);
-await S(".tap").click();
+await page.mouse.dblclick(b2.x + 60, b2.y + b2.height / 2);
 await page.waitForTimeout(200);
 await page.keyboard.type("FAILME please");
 await page.keyboard.press("Enter");

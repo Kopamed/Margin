@@ -17,16 +17,19 @@ svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: v
 svg.wires path { fill: none; stroke-width: 1.6; stroke-dasharray: 0; opacity: .75; }
 svg.wires circle { opacity: .9; }
 .mark { position: absolute; border-radius: 4px; pointer-events: none; }
-.hover-mark { position: absolute; border-radius: 6px; background: rgba(201,100,66,.07); pointer-events: none; transition: opacity .12s; }
-.dark .hover-mark { background: rgba(224,138,103,.10); }
-
-.tap {
-  position: absolute; width: 24px; height: 24px; border-radius: 12px; pointer-events: auto; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; border: 1px solid var(--line);
-  background: var(--paper); color: var(--focus); box-shadow: var(--shadow); font-size: 15px; font-weight: 600;
-  transition: transform .12s, background .12s; user-select: none;
+.hover-mark {
+  position: absolute; border-radius: 8px; pointer-events: none; opacity: 0;
+  background: rgba(201,100,66,.075); box-shadow: inset 3px 0 0 rgba(201,100,66,.45);
+  transition: top .14s ease, left .14s ease, width .14s ease, height .14s ease, opacity .18s ease;
 }
-.tap:hover { transform: scale(1.12); background: var(--focus); color: #fff; }
+.hover-mark.on { opacity: 1; }
+.dark .hover-mark { background: rgba(224,138,103,.10); box-shadow: inset 3px 0 0 rgba(224,138,103,.5); }
+.hover-mark.hint.on::after {
+  content: "double-click to ask"; position: absolute; right: 8px; bottom: calc(100% + 2px);
+  font-size: 11px; color: var(--muted); background: var(--paper); border: 1px solid var(--line);
+  border-radius: 6px; padding: 1px 6px; white-space: nowrap; opacity: 0; animation: hint .2s ease .7s forwards;
+}
+@keyframes hint { to { opacity: 1; } }
 .sel-chip {
   position: absolute; pointer-events: auto; cursor: pointer; padding: 5px 10px; border-radius: 999px;
   background: var(--ink); color: var(--bg); font-size: 12.5px; font-weight: 600; box-shadow: var(--shadow); user-select: none;
