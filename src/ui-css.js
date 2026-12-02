@@ -64,7 +64,7 @@ svg.wires circle { opacity: .9; }
 .title .dots { color: var(--muted); }
 .hb {
   flex: none; border: 0; background: none; color: var(--muted); width: 22px; height: 22px; border-radius: 6px; cursor: pointer;
-  font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: .55;
+  font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: .72;
 }
 .card:hover .hb, .hb:focus-visible { opacity: 1; }
 .hb:hover { background: var(--chip); color: var(--ink); }

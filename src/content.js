@@ -400,6 +400,13 @@ const __marginMain = () => {
   }
   const colRect = (el) => colOf(msgOf(el)).getBoundingClientRect();
 
+  function scrollerOf(el) {
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 4) return p;
+    }
+    return null;
+  }
+
   function scrollViewport(el) {
     let p = el.parentElement;
     while (p && p !== document.body) {
@@ -476,6 +483,7 @@ const __marginMain = () => {
     "dblclick",
     (e) => {
       if (retired || !convKey || hidden || e.composedPath().includes(host)) return;
+      clearTimeout(lineClickTimer);
       const hit = hitAt(e);
       if (!hit) return;
       getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
@@ -497,6 +505,15 @@ const __marginMain = () => {
       if (!hit) return;
       const mine = store.notes.filter((n) => anchorCache.get(n.id) === hit.el);
       if (!mine.length) return;
+      // wait a moment: if this click is the start of a double-click, you're asking a new question instead
+      clearTimeout(lineClickTimer);
+      lineClickTimer = setTimeout(() => bringForward(mine), 280);
+    },
+    true
+  );
+  let lineClickTimer = 0;
+  function bringForward(mine) {
+    {
       const note = mine[(mine.findIndex((n) => n.id === focusedId) + 1) % mine.length]; // several notes on one line: each click brings the next
       if (note.state !== "open") note.state = "open";
       focusedId = note.id;
@@ -509,9 +526,8 @@ const __marginMain = () => {
         rec.card.classList.add("flash");
       }
       saveSoon();
-    },
-    true
-  );
+    }
+  }
 
   let selHit = null;
   document.addEventListener("mouseup", (e) => {
@@ -740,13 +756,21 @@ const __marginMain = () => {
   }
 
   async function ensureSideConversation() {
-    if (store.sideConvId) return store.sideConvId;
+    const st = store; // the chat that asked, even if you switch chats while this runs
+    if (st.sideConvId) return st.sideConvId;
+    const key = convKey;
+    const title = site.title();
     // the side chat goes into the same Project as the chat you're studying [margin:projects]
-    const project = convKey ? await API.projectOf(convKey) : null;
-    store.sideConvId = await API.createConversation(`✎ Margin notes · ${site.title()}`.slice(0, 120), { projectUuid: project && project.uuid });
-    store.sideProject = project;
-    saveSoon();
-    return store.sideConvId;
+    const project = key ? await API.projectOf(key) : null;
+    const id = await API.createConversation(`✎ Margin notes · ${title}`.slice(0, 120), { projectUuid: project && project.uuid });
+    st.sideConvId = id;
+    st.sideProject = project;
+    if (st === store) saveSoon();
+    else if (key) chrome.storage.local.get(storageKey(key)).then((r) => {
+      const d = r[storageKey(key)] || { notes: [] };
+      chrome.storage.local.set({ [storageKey(key)]: { ...d, sideConvId: id, sideProject: project } });
+    }).catch(() => {});
+    return id;
   }
 
   async function ask(at, question, accent) {
@@ -956,6 +980,8 @@ const __marginMain = () => {
       if (e.key === "Enter" && n && norm(input.value) && !n.busy) {
         const q = norm(input.value);
         input.value = "";
+        const r2 = live.get(n.id);
+        if (r2) r2.refocus = true; // you can type the next follow-up straight away
         followUp(n, q);
       } else if (e.key === "Escape") input.blur();
     });
@@ -995,6 +1021,8 @@ const __marginMain = () => {
     }
     // keep whatever you were typing in the follow-up box
     const oldInput = card.querySelector(".foot input");
+    const oldBody = card.querySelector(".body");
+    if (oldBody) rec.bodyScroll = oldBody.scrollTop;
     const typed = oldInput ? oldInput.value : "";
     const hadFocus = oldInput && shadow.activeElement === oldInput;
     const last = note.turns[note.turns.length - 1];
@@ -1025,9 +1053,17 @@ const __marginMain = () => {
     card.querySelector(".head").setAttribute("aria-label", title);
     const input = card.querySelector(".foot input");
     input.value = typed;
-    if (hadFocus) input.focus();
     const b = card.querySelector(".body");
-    b.scrollTop = b.scrollHeight;
+    if (hadFocus || (rec.refocus && !note.busy)) {
+      input.focus({ preventScroll: true });
+      if (!note.busy) rec.refocus = false;
+    }
+    // jump to the end only when there's something new to read; otherwise keep your place
+    const turnsNow = `${note.turns.length}|${!!note.busy}`;
+    if (rec.turnsSeen !== turnsNow) {
+      rec.turnsSeen = turnsNow;
+      b.scrollTop = b.scrollHeight;
+    } else b.scrollTop = rec.bodyScroll || 0;
     applySize(note, rec);
     schedule();
     barSoon();
@@ -1070,15 +1106,30 @@ const __marginMain = () => {
         break;
       case "color":
         return openPalette(note, actEl);
-      case "expand":
+      case "expand": {
         note.expanded = !note.expanded;
         note.w = note.h = null; // a fresh size, not the one you dragged to
         if (note.state !== "open") note.state = "open";
+        const r = rec.card.getBoundingClientRect();
+        if (note.expanded && note.mode === "dock" && innerWidth - 16 - r.left < 540) {
+          // no room in the margin: it opens up over the page, right-aligned, until you shrink it
+          const w = Math.min(560, innerWidth - 32);
+          toFree(note, { left: innerWidth - 16 - w, top: r.top });
+          note.w = w;
+          note.wasDocked = true;
+        } else if (!note.expanded && note.wasDocked && note.mode === "free") {
+          note.wasDocked = false;
+          return dock(note);
+        }
         break;
+      }
       case "pin":
         if (note.mode === "pin") {
           const r = rec.card.getBoundingClientRect();
-          toFree(note, r) || (note.mode = "dock");
+          const a = findAnchor(note);
+          const ar = a && a.getBoundingClientRect();
+          // its line is near: it stays where it is and scrolls with it; otherwise back next to its line
+          if (!(ar && ar.bottom > -200 && ar.top < innerHeight + 200 && toFree(note, r))) dock(note);
         } else {
           const r = rec.card.getBoundingClientRect();
           note.mode = "pin";
@@ -1348,8 +1399,18 @@ const __marginMain = () => {
     if (rec) front(rec);
     const a = findAnchor(note);
     if (a) {
-      a.scrollIntoView({ block: "center", behavior: "smooth" });
+      a.scrollIntoView({ block: "start", behavior: "instant" });
+      const sc = scrollerOf(a);
+      const vr = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight };
+      (sc || window).scrollBy({ top: a.getBoundingClientRect().top - (Math.max(0, vr.top) + Math.min(innerHeight, vr.height) * 0.28) });
       flashLine(a, note.color);
+      if (bar && bar.isOpen() && note.state === "open")
+        requestAnimationFrame(() => {
+          const cr = rec && rec.card.getBoundingClientRect();
+          const tray = barMount.querySelector(".mb-tray");
+          const tr = tray && tray.getBoundingClientRect();
+          if (cr && tr && cr.right > tr.left && cr.bottom > tr.top) bar.close();
+        });
     } else if (note.mode !== "pin") toast("That line isn't on the page right now. Scroll up to load older messages.", 4000);
     if (rec) {
       rec.card.classList.remove("flash");
@@ -1645,7 +1706,7 @@ const __marginMain = () => {
       const { rec, r, mr } = it;
       show(rec.pin, it.onScreen);
       if (!it.onScreen) continue;
-      setS(rec.pin, "left", `${Math.round(Math.min(mr.right + 8, innerWidth - 26))}px`);
+      setS(rec.pin, "left", `${Math.round(Math.max(4, mr.left - 40))}px`);
       setS(rec.pin, "top", `${Math.round(r.top + Math.min(r.height, 26) / 2 - 10)}px`);
       rec.pin.classList.add("min");
     }
@@ -1724,6 +1785,7 @@ const __marginMain = () => {
 
   // The bar says the one thing worth saying: off, can't find answers, or an update.
   let noticeKey = "";
+  let lastAllMin = null;
   function updateBarChrome() {
     if (!bar) return;
     bar.setVisible(!!convKey);
@@ -1744,7 +1806,8 @@ const __marginMain = () => {
         },
       };
     else if (update) notice = { text: `Margin ${update.latest} is out`, badge: "update", action: { label: "Get it ↗", run: () => window.open(update.updateUrl, "_blank", "noopener") } };
-    bar.setAllHidden(store.notes.length > 0 && store.notes.every((n) => n.state === "min"));
+    const allMin = store.notes.length > 0 && store.notes.every((n) => n.state === "min");
+    if (allMin !== lastAllMin) bar.setAllHidden((lastAllMin = allMin));
     const key = notice ? `${notice.text}|${notice.action && notice.action.label}` : "";
     if (key !== noticeKey) {
       noticeKey = key;
