@@ -1,7 +1,7 @@
 // Margin: tap any line of a Claude answer, ask about just that line, and get a
 // short answer pinned next to it as a margin note.
-(() => {
-  if (window !== window.top || window.__marginLoaded) return; // hidden helper frames run nothing here
+const __marginMain = () => {
+  if (window !== window.top || window.__marginLoaded) return; // frames run nothing here
   window.__marginLoaded = true;
 
   const API = window.MarginClaude;
@@ -475,12 +475,7 @@
   async function followUp(note, question) {
     note.turns.push({ q: question, a: "" });
     note.collapsed = false;
-    let prompt = `${question}\n\n(Still about the same part. Keep it short.)`;
-    if (IS_GPT && !window.MarginChatGPT.hasThread(note.id)) {
-      // the hidden chat for this bubble is gone (page reloaded): replay the context
-      const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
-      prompt = `${note.firstPrompt || ""}\n\n${past}\n\nNow: ${prompt}`;
-    }
+    const prompt = `${question}\n\n(Still about the same part. Keep it short.)`;
     await runTurn(note, prompt, note.lastUuid);
   }
 
@@ -495,7 +490,10 @@
         renderNote(note, true);
       };
       if (IS_GPT) {
-        const res = await window.MarginChatGPT.send({ key: note.id, prompt, onText });
+        // If ChatGPT's helper tab no longer holds this bubble's chat, it starts over with everything.
+        const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
+        const fullPrompt = note.turns.length === 1 ? note.firstPrompt : `${note.firstPrompt || ""}\n\n${past}\n\nNow: ${prompt}`;
+        const res = await window.MarginChatGPT.send({ key: note.id, prompt, fullPrompt, onText });
         turn.a = res.text || turn.a;
       } else {
         const convId = await ensureSideConversation();
@@ -560,7 +558,7 @@
     const link = !IS_GPT && store.sideConvId ? `<a class="icon" href="/chat/${store.sideConvId}" target="_blank" title="Open the side chat on claude.ai">↗</a>` : "";
     card.innerHTML = `
       <div class="quote" title="Click to fold or unfold"><b>${esc(note.turns[0].q)}</b> · ${quoteHtml(note.quote)}</div>
-      <div class="body">${body}${note.error ? `<div class="err">${esc(note.error)} ${IS_GPT && window.MarginChatGPT.hasThread(note.id) ? `<button class="link" data-act="peek">Show me the hidden ChatGPT</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}</div>
+      <div class="body">${body}${note.error ? `<div class="err">${esc(note.error)} ${IS_GPT ? `<button class="link" data-act="peek">Show me the ChatGPT tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}</div>
       <div class="foot">
         <input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/>
         ${link}
@@ -582,19 +580,21 @@
       rec.card.remove();
       rec.pin.remove();
       live.delete(note.id);
-      if (IS_GPT) window.MarginChatGPT.drop(note.id);
+      if (IS_GPT) window.MarginChatGPT.forget(note.id);
       save();
       store.notes.forEach((n) => renderNote(n));
       schedule();
     };
     const peekBtn = card.querySelector('[data-act="peek"]');
-    if (peekBtn) peekBtn.onclick = () => (peekBtn.textContent = window.MarginChatGPT.peek(note.id) ? "Hide it again" : "Show me the hidden ChatGPT");
+    if (peekBtn)
+      peekBtn.onclick = async () => {
+        if (!(await window.MarginChatGPT.show())) peekBtn.textContent = "(the ChatGPT tab was closed; Try again opens a new one)";
+      };
     const retry = card.querySelector('[data-act="retry"]');
     if (retry)
       retry.onclick = () => {
         const t = note.turns[note.turns.length - 1];
         t.a = "";
-        if (IS_GPT && note.turns.length === 1) window.MarginChatGPT.drop(note.id);
         runTurn(note, note.turns.length === 1 ? note.firstPrompt : `${t.q}\n\n(Still about the same part. Keep it short.)`, note.lastUuid);
       };
     const main = card.querySelector('[data-act="main"]');
@@ -813,4 +813,7 @@
     schedule();
   }, 700);
   onRoute();
-})();
+};
+// On chatgpt.com, wait to learn whether this tab is Margin's helper tab (then stay out of it).
+if (window.__marginRole) window.__marginRole.then((isWorker) => !isWorker && __marginMain());
+else __marginMain();

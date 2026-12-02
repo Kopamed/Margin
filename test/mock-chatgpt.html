@@ -44,5 +44,5 @@ document.getElementById('send').onclick = () => {
   const msg = addMsg('assistant', ''); const md = msg.firstChild; let i = 0; const full = inl(reply);
   const t = setInterval(() => { i += 600; md.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { md.innerHTML = full; clearInterval(t); stop.remove(); } }, 80);
 };
-if (!location.pathname.startsWith('/c/') && window === top) history.replaceState(null, '', '/c/abcdef12-3456-7890-abcd-ef1234567890');
+if (!location.pathname.startsWith('/c/') && !location.search.includes('temporary-chat')) history.replaceState(null, '', '/c/abcdef12-3456-7890-abcd-ef1234567890');
 </script></body></html>

@@ -32,7 +32,7 @@ Margin works like pen and paper instead:
 - **Uses your own subscription.** Questions go through your logged-in tab, exactly like typing them yourself (they count toward your normal usage).
 - **Where do the answers go?**
   - **Claude:** into one side chat per conversation, `✎ Margin notes · <your chat title>`, in your normal Claude history. Each line is its own branch there, and the `↗` button on a bubble opens it.
-  - **ChatGPT:** into a hidden *temporary chat* that ChatGPT doesn't save to your history. The bubble is the copy you keep.
+  - **ChatGPT:** into a *temporary chat* (ChatGPT doesn't save those to your history) in one ChatGPT helper tab that Margin opens in the background, right next to your tab. The bubble is the copy you keep.
 - **Your main chat stays clean.** Nothing is added to the conversation you're studying. (Want it there anyway? Every note has *Ask in the main chat*, which drops a proper quote into the chat box for you.)
 - **Math renders properly** (KaTeX bundled), and notes follow light and dark mode.
 - **Notes are remembered** per chat in your browser, so they're still there tomorrow.
@@ -69,13 +69,13 @@ your claude.ai tab
      ├─ finds the lines of each answer and shows the + button
      ├─ sends your question + the answer + the exact line
      │    Claude:  to claude.ai's own web endpoints, with your existing session
-     │    ChatGPT: types it into a hidden, tiny temporary chat on chatgpt.com
+     │    ChatGPT: types it into a temporary chat in a background ChatGPT tab
      └─ streams the reply into a note pinned to that line
 ```
 
 - `src/content.js`: the UI (hover button, notes, wires, layout) and everything that knows about claude.ai's page.
 - `src/claude-api.js`: the only file that talks to claude.ai.
-- `src/chatgpt-frame.js`: the hidden temporary-chat helper for chatgpt.com. ChatGPT's private API needs browser challenge tokens, so Margin uses ChatGPT's own page instead (`rules.json` lets that page open inside chatgpt.com).
+- `src/chatgpt.js` + `src/background.js`: the ChatGPT helper. ChatGPT's private API needs browser challenge tokens, so Margin uses ChatGPT's own page in a background tab instead, exactly as if you typed there.
 - If Margin can't find the answers on a page (sites change their markup), the pill in the corner says so; click it to copy a debug report (page structure only, never your chat text) and paste it in an issue.
 - `src/ui-css.js`: styles, isolated in a shadow root so they never clash with claude.ai.
 
@@ -84,7 +84,7 @@ The prompt for each note asks Claude for a margin-sized reply (about 120 words, 
 ## Honest limits
 
 - **Neither site has a public API for this.** Margin uses claude.ai's own private endpoints and ChatGPT's own page. If either site changes, Margin can break until it's updated. Each site's code is one small file, so fixes are quick. Please [open an issue](../../issues) if something stops working.
-- **On Claude, side chats show up in your history** (one per conversation you ask about). On ChatGPT nothing is saved there.
+- **On Claude, side chats show up in your history** (one per conversation you ask about). On ChatGPT nothing is saved there, but you'll see the ChatGPT helper tab next to yours while you use Margin. If an answer gets stuck, *Show me the ChatGPT tab* in the bubble takes you there.
 - **Kept bubbles live in this browser**, not synced across devices yet.
 
 ## Develop

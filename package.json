@@ -5,7 +5,7 @@
   "description": "Tap any line of a Claude answer to ask about just that line.",
   "scripts": {
     "test": "node test/e2e.mjs && node test/e2e-chatgpt.mjs",
-    "zip": "rm -f margin.zip && zip -r margin.zip manifest.json rules.json src vendor icons LICENSE README.md -x '*.DS_Store'"
+    "zip": "rm -f margin.zip && zip -r margin.zip manifest.json src vendor icons LICENSE README.md -x '*.DS_Store'"
   },
   "license": "MIT"
 }

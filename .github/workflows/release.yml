@@ -23,7 +23,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; fi
       - name: Build zip
         if: steps.v.outputs.exists != 'true'
-        run: zip -r margin.zip manifest.json rules.json src vendor icons LICENSE README.md -x '*.DS_Store'
+        run: zip -r margin.zip manifest.json src vendor icons LICENSE README.md -x '*.DS_Store'
       - name: Publish release
         if: steps.v.outputs.exists != 'true'
         env:

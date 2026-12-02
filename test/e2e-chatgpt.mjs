@@ -5,23 +5,37 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import https from "node:https";
+import { execFileSync } from "node:child_process";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.resolve(here, "..");
 const out = path.join(here, "out");
 fs.mkdirSync(out, { recursive: true });
+// Serve the stand-in page as https://chatgpt.com from a local server. (Playwright's
+// request interception can miss tabs that the extension opens itself.)
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-gpt-cert-"));
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=chatgpt.com"], { stdio: "ignore" });
+const frames = [];
+const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
+  const p = new URL(req.url, "https://chatgpt.com").pathname;
+  if (p.startsWith("/__mock/")) {
+    const f = path.join(ext, "vendor/katex", path.basename(p));
+    res.writeHead(200, { "content-type": f.endsWith(".css") ? "text/css" : "text/javascript" });
+    return res.end(fs.readFileSync(f));
+  }
+  frames.push("https://chatgpt.com" + req.url);
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(fs.readFileSync(path.join(here, "mock-chatgpt.html")));
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const port = server.address().port;
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-gpt-")), {
   channel: "chromium",
   headless: true,
   viewport: { width: 1680, height: 940 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
-const frames = [];
-await ctx.route("https://chatgpt.com/**", (route) => {
-  const p = new URL(route.request().url()).pathname;
-  if (p.startsWith("/__mock/")) return route.fulfill({ path: path.join(ext, "vendor/katex", path.basename(p)) });
-  if (route.request().resourceType() === "document" && route.request().frame().parentFrame()) frames.push(route.request().url());
-  return route.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(here, "mock-chatgpt.html"), "utf8") });
+  ignoreHTTPSErrors: true,
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
 });
 const ok = (c, m) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
@@ -45,6 +59,9 @@ await page.keyboard.press("Enter");
 await S('.card .a:has-text("for even")').waitFor({ timeout: 30000 });
 ok(true, "answer came back from the hidden temporary chat");
 ok(frames.some((u) => u.includes("temporary-chat=true")), "asked in a temporary chat (not saved to history)");
+const helper = ctx.pages().find((p) => p.url().includes("temporary-chat"));
+ok(!!helper && (await page.evaluate(() => document.visibilityState)) === "visible", "helper is a background tab; your chat tab stays in front");
+ok((await helper.evaluate(() => !!document.querySelector("margin-notes"))) === false, "no Margin UI inside the helper tab");
 ok((await page.locator('[data-message-author-role="user"]').count()) === 1, "main chat untouched");
 const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
 ok(focused !== "IFRAME", `keyboard focus came back to the page (${focused})`);
@@ -61,7 +78,7 @@ const cardBox = await S(".card").boundingBox();
 ok(cardBox.x > 600, `bubble sits beside the answer, not over the sidebar (x=${Math.round(cardBox.x)})`);
 await S('[data-act="del"]').click();
 await page.waitForTimeout(300);
-ok((await S(".card").count()) === 0 && (await page.locator("iframe[name=margin-worker]").count()) === 0, "closing the bubble removes it and its hidden chat");
+ok((await S(".card").count()) === 0, "closing the bubble removes it");
 // a ChatGPT-side error is reported with the step and ChatGPT's own message, and can be peeked at
 const line2 = page.locator('[data-message-author-role="assistant"] p', { hasText: "only odd" });
 const b2 = await line2.boundingBox();
@@ -76,8 +93,8 @@ await S(".card .err").waitFor({ state: "attached", timeout: 40000 });
 const err = await S(".card .err").innerText();
 ok(/waiting for the answer/.test(err) && /went wrong/.test(err), `clear error: ${err.split("\n")[0].slice(0, 110)}`);
 await S('[data-act="peek"]').click();
-await page.waitForTimeout(500);
-const fb = await page.locator("iframe[name=margin-worker]").boundingBox();
-ok(fb && fb.width > 300, "Show me reveals the hidden ChatGPT");
-await page.screenshot({ path: path.join(out, "chatgpt-peek.png") });
+await page.waitForTimeout(800);
+const h2 = ctx.pages().find((p) => p.url().includes("temporary-chat"));
+ok(!!h2 && (await h2.evaluate(() => document.visibilityState)) === "visible", "Show me switches to the ChatGPT tab");
 await ctx.close();
+server.close();

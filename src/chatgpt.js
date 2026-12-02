@@ -1,21 +1,21 @@
-// Margin on chatgpt.com: ChatGPT has no usable private API (it needs browser
-// challenge tokens), so Margin asks through a hidden, tiny chatgpt.com frame
-// opened as a *temporary chat*: your own login, nothing saved to your history.
-// The frame types the question like you would and reads the reply back.
+// Margin on chatgpt.com. ChatGPT has no usable private API (it needs browser
+// challenge tokens), so Margin asks in a real ChatGPT helper tab, opened as a
+// *temporary chat* with your own login (nothing saved to your history). This
+// file is both sides: the helper tab types the question like you would and
+// reads the reply; the page you're reading sends questions and gets answers.
 (() => {
-  const ORIGIN = location.origin;
-  const WORKER = "margin-worker";
+  if (window !== window.top) return;
+  const role = chrome.runtime.sendMessage({ type: "gpt-role" }).then((r) => !!(r && r.worker)).catch(() => false);
+  window.__marginRole = role; // content.js waits for this and stays out of the helper tab
 
-  // ---------------- inside the hidden frame ----------------
-  if (window !== window.top) {
-    if (window.name !== WORKER) return;
-    window.__marginWorker = true;
+  // ---------------- in the helper tab ----------------
+  function startWorker() {
     const $ = (s) => document.querySelector(s);
     const composer = () => $("#prompt-textarea") || $('div[contenteditable="true"]') || $("textarea");
     const sendBtn = () => $('button[data-testid="send-button"]') || $("#composer-submit-button") || $('button[aria-label*="Send" i]');
     const stopBtn = () => $('button[data-testid="stop-button"]') || $('button[aria-label*="Stop" i]');
     const replies = () => [...document.querySelectorAll('[data-message-author-role="assistant"]')];
-    const post = (m) => window.parent.postMessage({ margin: true, ...m }, ORIGIN);
+    const post = (m) => chrome.runtime.sendMessage({ type: "gpt-progress", ...m, reqId: m.id }).catch(() => {});
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     // HTML of a reply -> light markdown (keeps math as $tex$ so Margin can render it)
@@ -138,93 +138,47 @@
       post({ id, text: last, done: true });
     }
 
-    addEventListener("message", (e) => {
-      if (e.origin !== ORIGIN || e.source !== window.parent || !e.data || e.data.margin !== "ask") return;
-      busy = busy.then(() => ask(e.data.id, e.data.prompt)).catch((err) => post({ id: e.data.id, error: String(err) }));
+
+    chrome.runtime.onMessage.addListener((m) => {
+      if (!m || m.type !== "gpt-do-ask") return;
+      busy = busy.then(() => ask(m.reqId, m.prompt)).catch((err) => post({ id: m.reqId, error: String(err) }));
     });
-    waitFor(composer, 30000).then((ok) => post({ ready: !!ok, error: ok ? null : "no composer" }));
-    return;
+    waitFor(composer, 35000).then((ok) => chrome.runtime.sendMessage({ type: "gpt-ready", ok: !!ok }).catch(() => {}));
   }
 
   // ---------------- on the page you're reading ----------------
-  const frames = new Map(); // note id -> { frame, ready: Promise }
-  const waiting = new Map(); // request id -> { onText, resolve, reject }
-
-  addEventListener("message", (e) => {
-    if (e.origin !== ORIGIN || !e.data || e.data.margin !== true) return;
-    for (const f of frames.values()) {
-      if (f.frame.contentWindow === e.source && "ready" in e.data) f.onReady(e.data);
-    }
-    const w = e.data.id && waiting.get(e.data.id);
+  const waiting = new Map(); // reqId -> { onText, onSent, resolve, reject }
+  chrome.runtime.onMessage.addListener((m) => {
+    if (!m || m.type !== "gpt-progress") return;
+    const w = waiting.get(m.reqId);
     if (!w) return;
-    if (e.data.error) {
-      waiting.delete(e.data.id);
-      w.reject(new Error(e.data.error));
-    } else if (e.data.sent) {
-      w.onSent && w.onSent();
-    } else if (e.data.done) {
-      waiting.delete(e.data.id);
-      w.resolve({ text: e.data.text });
-    } else w.onText && w.onText(e.data.text);
+    if (m.error) {
+      waiting.delete(m.reqId);
+      w.reject(new Error(m.error));
+    } else if (m.sent) {
+      /* typing happened in the helper tab; nothing to do here */
+    } else if (m.done) {
+      waiting.delete(m.reqId);
+      w.resolve({ text: m.text });
+    } else w.onText && w.onText(m.text);
   });
 
-  function frameFor(key) {
-    let f = frames.get(key);
-    if (f) return f;
-    const frame = document.createElement("iframe");
-    frame.name = WORKER;
-    frame.src = `${ORIGIN}/?temporary-chat=true`;
-    frame.setAttribute("aria-hidden", "true");
-    frame.tabIndex = -1;
-    // tiny and transparent, but "visible" so the browser doesn't pause it
-    frame.style.cssText = "position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:0.01;border:0;pointer-events:none;z-index:-1;";
-    f = { frame, fresh: true };
-    f.ready = new Promise((resolve, reject) => {
-      f.onReady = (d) => (d.ready ? resolve() : reject(new Error("ChatGPT didn't load in the background. Are you logged in?")));
-      setTimeout(() => reject(new Error("ChatGPT took too long to load in the background.")), 35000);
+  // prompt: what to send if the helper tab still holds this bubble's chat;
+  // fullPrompt: everything Claude/ChatGPT needs if it has to start over.
+  function send({ key, prompt, fullPrompt, onText }) {
+    const reqId = Math.random().toString(36).slice(2);
+    return new Promise((resolve, reject) => {
+      waiting.set(reqId, { onText, resolve, reject });
+      chrome.runtime.sendMessage({ type: "gpt-ask", reqId, key, prompt, fullPrompt }).catch((e) => {
+        waiting.delete(reqId);
+        reject(new Error("Margin's background part isn't running. Reload the extension and this tab."));
+      });
+      setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error("ChatGPT took too long."))), 300000);
     });
-    document.documentElement.appendChild(frame);
-    frames.set(key, f);
-    return f;
   }
+  const show = () => chrome.runtime.sendMessage({ type: "gpt-show" }).then((r) => !!(r && r.shown)).catch(() => false);
+  const forget = (key) => chrome.runtime.sendMessage({ type: "gpt-forget", key }).catch(() => {});
 
-  // Ask in the hidden temporary chat that belongs to one note. Returns { text, fresh }:
-  // fresh=false means the frame already has this note's earlier turns.
-  async function send({ key, prompt, onText }) {
-    const f = frameFor(key);
-    await f.ready; // on failure the frame stays, so "Show me" can reveal what went wrong
-    const id = Math.random().toString(36).slice(2);
-    // typing in the hidden frame borrows keyboard focus; hand it straight back
-    const prev = document.activeElement;
-    const onSent = () => {
-      window.focus();
-      if (prev && prev.isConnected && prev.focus) prev.focus();
-    };
-    const res = await new Promise((resolve, reject) => {
-      waiting.set(id, { onText, onSent, resolve, reject });
-      f.frame.contentWindow.postMessage({ margin: "ask", id, prompt }, ORIGIN);
-      setTimeout(() => waiting.has(id) && (waiting.delete(id), reject(new Error("ChatGPT took too long."))), 240000);
-    });
-    return res;
-  }
-  // Show the hidden chat for a bubble as a small window, to see (and fix) what it's stuck on.
-  function peek(key) {
-    const f = frames.get(key);
-    if (!f) return false;
-    const fr = f.frame;
-    const open = fr.dataset.peek === "1";
-    fr.dataset.peek = open ? "" : "1";
-    fr.style.cssText = open
-      ? "position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:0.01;border:0;pointer-events:none;z-index:-1;"
-      : "position:fixed;left:16px;bottom:16px;width:420px;height:560px;opacity:1;border:2px solid #c96442;border-radius:12px;pointer-events:auto;z-index:2147483001;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.35);";
-    return !open;
-  }
-  const hasThread = (key) => frames.has(key);
-  const drop = (key) => {
-    const f = frames.get(key);
-    if (f) f.frame.remove();
-    frames.delete(key);
-  };
-
-  window.MarginChatGPT = { send, hasThread, drop, peek };
+  window.MarginChatGPT = { send, show, forget };
+  role.then((isWorker) => isWorker && startWorker());
 })();
