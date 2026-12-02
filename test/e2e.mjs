@@ -179,7 +179,7 @@ ok(/Derive the tip deflection/.test(doc0) && /THE ANSWER MY QUESTION IS ABOUT/.t
 // 3) follow-up on the first note (meanwhile the main chat has moved on)
 if (!record)
   await page.evaluate(() => {
-    const col = document.getElementById("answer").closest("[data-is-streaming]").parentElement;
+    const col = document.getElementById("answer").parentElement.parentElement;
     const u = document.createElement("div");
     u.setAttribute("data-margin-user", "");
     u.textContent = "What about a distributed load w?";
