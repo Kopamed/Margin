@@ -268,7 +268,7 @@ await page.waitForTimeout(1500);
 ok((await S(".card").count()) === 2, "notes are restored after reload");
 
 // 6) inline mode shows numbered pins; a wide window moves notes into the margin
-if (!record) ok(await S(".pin").first().isVisible(), "inline mode shows numbered pins");
+if (!record) ok((await S(".card").first().isVisible()) && !(await S(".pin").first().isVisible()), "inline mode: notes sit under their lines, no extra markers");
 await page.setViewportSize({ width: 1920, height: 1000 });
 await page.waitForTimeout(800);
 ok(!(await S(".pin").first().isVisible()), "wide window puts notes in the margin");

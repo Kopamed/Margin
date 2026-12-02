@@ -783,10 +783,10 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     ok(Math.abs(wMid - (w0 - 80)) <= 3, "10. narrow: resizing follows the mouse while dragging", `${w0} -> ${wMid}`);
     ok(Math.abs(wEnd - wMid) <= 3, "10. narrow: the new width sticks after letting go", `${wMid} -> ${wEnd}`);
   }
-  // folded notes become numbered pins
+  // folded notes keep their title bar under their line
   await card(id.A).locator(".title").click();
   await wait(300);
-  ok((await S(".pin").first().isVisible()) && (await card(id.A).isHidden()), "10. narrow: a folded docked note becomes a numbered pin");
+  ok((await card(id.A).isVisible()) && (await card(id.A).evaluate((c) => c.classList.contains("folded") && c.offsetHeight < 60)), "10. narrow: a folded note stays as a title bar under its line");
   await page.setViewportSize({ width: 1680, height: 940 });
   await wait(500);
 }

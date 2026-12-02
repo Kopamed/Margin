@@ -1708,18 +1708,11 @@ const __marginMain = () => {
         }
         if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 6, r.top + Math.min(r.height, 26) / 2, gutterX, top + 16, note.color);
       } else {
-        // narrow: open notes sit in a gap under their line; folded ones are a numbered pin
-        const open = it.composer || note.state === "open";
-        if (rec.pin) {
-          show(rec.pin, true);
-          setS(rec.pin, "left", `${Math.round(Math.min(mr.right + 8, innerWidth - 26))}px`);
-          setS(rec.pin, "top", `${Math.round(r.top + Math.min(r.height, 26) / 2 - 10)}px`);
-        }
-        show(card, open);
-        if (open) {
-          if (!groups.has(it.el)) groups.set(it.el, []);
-          groups.get(it.el).push(it);
-        }
+        // narrow: notes sit in a gap under their line (a folded one keeps its title bar there)
+        if (rec.pin) show(rec.pin, false);
+        show(card, true);
+        if (!groups.has(it.el)) groups.set(it.el, []);
+        groups.get(it.el).push(it);
       }
     }
     // inline mode: one spacer under each line that has open notes
