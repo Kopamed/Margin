@@ -165,9 +165,45 @@ await first.locator(".foot input").click();
 await page.keyboard.type("Explain more simply", { delay: record ? 40 : 0 });
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("bending stiffness")').waitFor();
-await page.mouse.move(1000, 820, { steps: 20 });
-await page.waitForTimeout(1500);
+await page.waitForTimeout(900);
 await shot("4-notes");
+
+// 4) arrange the notes like a notebook: colour one, drag one, open the notes bar
+const second = S(".card").nth(1);
+if (!record) await bc.evaluate((e) => e.scrollIntoView({ block: "start" }));
+await page.waitForTimeout(300);
+await glide(second.locator(".dot"));
+await page.waitForTimeout(250);
+await second.locator(".dot").click();
+await page.waitForTimeout(400);
+const green = S('.palette .sw[data-c="#2f7d6d"]');
+ok(await green.isVisible(), "the colour dot opens a palette");
+await glide(green);
+await page.waitForTimeout(200);
+await green.click();
+await page.waitForTimeout(400);
+ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2f7d6d", "picking a colour recolours the note");
+if (!record) await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));
+await page.waitForTimeout(300);
+const head = first.locator(".title");
+const hb = await head.boundingBox();
+await glide(head);
+await page.mouse.down();
+await page.mouse.move(hb.x + hb.width / 2 + 30, hb.y + 140, { steps: record ? 30 : 6 });
+await page.mouse.up();
+await page.waitForTimeout(500);
+ok(await first.evaluate((c) => c.classList.contains("free")), "dragging a note by its title moves it");
+ok((await first.locator('[data-act="dock"]').count()) === 1, "a moved note offers ↺ to put it back");
+await glide(S(".mb-pill"));
+await page.waitForTimeout(250);
+await S(".mb-pill").click();
+await page.waitForTimeout(1200);
+ok((await S(".mb-item").count()) === 2, "the notes bar lists both notes");
+await shot("4b-arranged");
+await S(".mb-pill").click();
+await page.mouse.move(1000, 820, { steps: 20 });
+await page.waitForTimeout(800);
+await first.locator('[data-act="dock"]').click();
 demoEnd = (Date.now() - t0) / 1000;
 
 ok(calls.filter((c) => c.startsWith("create:")).length === 1, `one side chat created in your account (${calls.find((c) => c.startsWith("create:"))})`);
@@ -175,7 +211,7 @@ const completions = calls.filter((c) => c.startsWith("completion"));
 ok(completions.length === 3, `3 questions sent through claude.ai (${completions.join(", ")})`);
 ok(completions[0].includes("00000000") && completions[1].includes("00000000") && !completions[2].includes("00000000"), "each line is its own branch, follow-up continues its branch");
 
-// 4) dragging over a few words still offers "Ask about this"
+// 4c) dragging over a few words still offers "Ask about this"
 const tipP = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "8 times larger" });
 await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
 await page.waitForTimeout(300);

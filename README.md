@@ -40,7 +40,7 @@ Margin works like pen and paper instead:
   - **⤢ expand** a note, or drag its corner to any size,
   - **fold** it to a one-line title (click the title), or **– minimize** it into the notes bar,
   - **↺** (or double-click the title) puts a note back next to its line.
-- **The notes bar** (bottom right) lists every note in the chat. Click one to jump to its line, filter by colour, hide or show them all, **Tidy up** in one click (everything back in the margin, all folded but the newest), or **export the whole chat's notes to Markdown**.
+- **The notes bar** (bottom right) lists every note in the chat. Click one to jump to its line, filter by colour, hide or show them all, **Tidy up** in one click (everything back in the margin, all folded but the newest), or **copy the whole chat's notes as Markdown** for your own notes app.
 - **Everything is saved.** Notes, their positions, colours and sizes come back exactly as you left them when you reopen the chat. Deleted one by accident? *Undo*.
 - **Select a few words** instead of a whole line, and an *Ask about this* chip appears (`Alt+Q` works here too).
 
@@ -109,7 +109,7 @@ The prompt for each note asks Claude for a margin-sized reply (about 120 words, 
 
 - **Neither site has a public API for this.** Margin uses claude.ai's own private endpoints and ChatGPT's own page. If either site changes, Margin can break until it's updated. Each site's code is one small file, so fixes are quick. Please [open an issue](../../issues) if something stops working.
 - **On Claude, side chats show up in your history** (one per conversation you ask about). On ChatGPT nothing is saved there, but you'll see the ChatGPT helper tab next to yours while you use Margin. If an answer gets stuck, *Show me the ChatGPT tab* in the bubble takes you there.
-- **Notes live in this browser**, not synced across devices yet. *Export* in the notes bar saves them as Markdown.
+- **Notes live in this browser**, not synced across devices yet. *Copy all* in the notes bar gives you them as Markdown.
 
 ## Develop
 
@@ -133,7 +133,7 @@ The e2e tests load the real extension, serve stand-in chat pages at `https://cla
 - [ ] Chrome Web Store + addons.mozilla.org listing
 - [x] Drag notes around freely, canvas style
 - [x] Side chats inside the same Claude / ChatGPT Project
-- [x] Export a chat's notes to Markdown
+- [x] Copy a chat's notes as Markdown
 - [ ] Share notes and memory across all chats of one Project
 - [ ] Sync notes across devices
 

@@ -1161,10 +1161,9 @@ const __marginMain = () => {
     });
   }
 
+  // "Copy all" in the notes bar: every note in this chat as Markdown (the bar copies it).
   function exportMarkdown() {
-    if (!store.notes.length) return toast("No notes to export yet.");
-    const title = site.title();
-    const md = [`# Margin notes · ${title}`, "", `_${new Date().toLocaleString()} · ${location.href}_`, ""];
+    const md = [`# Margin notes · ${site.title()}`, "", `_${new Date().toLocaleString()} · ${location.href}_`, ""];
     for (const n of store.notes) {
       md.push(`## ${n.turns[0].q}`, "", `> ${n.quote.replace(/\n/g, "\n> ")}`, "");
       n.turns.forEach((t, i) => {
@@ -1172,19 +1171,7 @@ const __marginMain = () => {
         md.push(t.a || "_(no answer yet)_", "");
       });
     }
-    const text = md.join("\n");
-    try {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-      a.download = `Margin notes - ${title.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 80)}.md`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      toast(`Saved ${store.notes.length} note${store.notes.length > 1 ? "s" : ""} as Markdown.`);
-    } catch {
-      navigator.clipboard.writeText(text).then(() => toast("Copied your notes as Markdown."), () => toast("Couldn't export."));
-    }
+    return md.join("\n");
   }
 
   // ---------- layout ----------
