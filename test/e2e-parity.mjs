@@ -71,7 +71,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
 
 const SITES = {
   claude: { url: "https://claude.ai/chat/11111111-2222-4333-8444-555555555555", answer: ".font-claude-response", line: "no deflection and no slope", line2: "Put the fixed support" },
-  chatgpt: { url: "https://chatgpt.com/c/abcdef12-3456-7890-abcd-ef1234567890", answer: '[data-message-author-role="assistant"]', line: "cosine coefficient", line2: "only odd" },
+  chatgpt: { url: "https://chatgpt.com/c/abcdef12-3456-7890-abcd-ef1234567890", answer: 'div[data-chatgpt-assistant-response] div[data-response-body]', line: "cosine coefficient", line2: "only odd" },
 };
 
 async function suite(name) {
