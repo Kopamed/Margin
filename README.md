@@ -33,7 +33,15 @@ Margin works like pen and paper instead:
 - **Short answers, right where you asked.** They land as a note in the margin, wired to the exact line, not as a new wall of text at the bottom.
 - **Branch as much as you want.** Every line gets its own note, every note can take follow-ups. All your trains of thought stay visible on the same page.
 - **One-click follow-ups:** *Simpler*, *More detail*, *Give an example*, or type your own.
-- **Close it or keep it.** A bubble is gone when you close it. Hit 📌 *Keep* and it stays on that line next time you open the chat.
+- **A notebook, not a chat log.** Notes are sticky notes you can arrange:
+  - **drag** a note anywhere by its title; it stays tied to its line and scrolls with it,
+  - **📌 pin** one to the screen so it stays in view while you scroll the answer,
+  - **colour-code** them (click the dot): e.g. red for "still confused", green for "got it",
+  - **⤢ expand** a note, or drag its corner to any size,
+  - **fold** it to a one-line title (click the title), or **– minimize** it into the notes bar,
+  - **↺** (or double-click the title) puts a note back next to its line.
+- **The notes bar** (bottom right) lists every note in the chat. Click one to jump to its line, filter by colour, hide or show them all, **Tidy up** in one click (everything back in the margin, all folded but the newest), or **export the whole chat's notes to Markdown**.
+- **Everything is saved.** Notes, their positions, colours and sizes come back exactly as you left them when you reopen the chat. Deleted one by accident? *Undo*.
 - **Select a few words** instead of a whole line, and an *Ask about this* chip appears (`Alt+Q` works here too).
 
 ## Zero setup
@@ -41,11 +49,11 @@ Margin works like pen and paper instead:
 - **Works on claude.ai and chatgpt.com** with the login you already have. No API key, no account, no server.
 - **Uses your own subscription.** Questions go through your logged-in tab, exactly like typing them yourself (they count toward your normal usage).
 - **Where do the answers go?**
-  - **Claude:** into one side chat per conversation, `✎ Margin notes · <your chat title>`, in your normal Claude history. Each line is its own branch there, and the `↗` button on a bubble opens it.
-  - **ChatGPT:** into a *temporary chat* (ChatGPT doesn't save those to your history) in one ChatGPT helper tab that Margin opens in the background, right next to your tab. The bubble is the copy you keep.
+  - **Claude:** into one side chat per conversation, `✎ Margin notes · <your chat title>`, in your normal Claude history, **inside the same Project as the chat you're studying** (so a course's Project keeps its side chats together). Each line is its own branch there, and the `↗` button on a note opens it.
+  - **ChatGPT:** asked in one ChatGPT helper tab that Margin opens in the background, right next to your tab. By default in a *temporary chat* (not saved to your history). If the chat you're studying is in a ChatGPT project, or you switch on *Save ChatGPT side chats in my history* in the toolbar popup, the side chat is saved (in that project) and `↗` opens it.
 - **Your main chat stays clean.** Nothing is added to the conversation you're studying. (Want it there anyway? Every note has *Ask in the main chat*, which drops a proper quote into the chat box for you.)
 - **Math renders properly** (KaTeX bundled), and notes follow light and dark mode.
-- **Kept bubbles are remembered** per chat in your browser, so they're still there tomorrow. The ⧉ button copies a bubble's Q&A.
+- **Notes are remembered** per chat in your browser, so they're still there tomorrow. The ⧉ button copies a note's Q&A.
 
 ## Install
 
@@ -56,7 +64,7 @@ Margin works like pen and paper instead:
 3. Click **Load unpacked** and pick the unzipped folder.
 4. Open any chat on [claude.ai](https://claude.ai) or [chatgpt.com](https://chatgpt.com), double-click a line.
 
-Updating: Margin tells you when a new version is out (a small **update** badge in the corner and in the toolbar popup). Unzip the new version over the old folder, hit ↻ on Margin in `chrome://extensions` and reload your chat tab.
+Updating: Margin tells you when a new version is out (a small **update** badge on the notes bar and in the toolbar popup). Unzip the new version over the old folder, hit ↻ on Margin in `chrome://extensions` and reload your chat tab.
 
 The toolbar button turns Margin on or off per site and has a *Report a problem* link.
 
@@ -80,17 +88,18 @@ Works in Chrome, Edge, Brave, Arc and other Chromium browsers.
 your claude.ai tab
  ├─ the chat you're reading          (untouched)
  └─ Margin (content script)
-     ├─ finds the lines of each answer and shows the + button
+     ├─ finds the lines of each answer and highlights the one under your mouse
      ├─ sends your question + the answer + the exact line
      │    Claude:  to claude.ai's own web endpoints, with your existing session
      │    ChatGPT: types it into a temporary chat in a background ChatGPT tab
-     └─ streams the reply into a note pinned to that line
+     └─ streams the reply into a sticky note tied to that line
 ```
 
-- `src/content.js`: the UI (hover button, notes, wires, layout) and everything that knows about claude.ai's page.
+- `src/content.js`: the UI (hover, notes, dragging, wires, layout) and everything that knows about the chat page.
+- `src/notes-bar.js`: the notes bar in the corner (list, filters, tidy, export).
 - `src/claude-api.js`: the only file that talks to claude.ai's API. If that API ever stops working, Margin automatically asks in a background claude.ai tab instead, so answers keep coming.
 - `src/helper.js` + `src/background.js`: the helper tab. ChatGPT's private API needs browser challenge tokens, so on ChatGPT Margin always uses ChatGPT's own page in a background tab, exactly as if you typed there (and on Claude only as a fallback).
-- If Margin can't find the answers on a page (sites change their markup), the pill in the corner says so; click it to copy a debug report (page structure only, never your chat text) and paste it in an issue.
+- If Margin can't find the answers on a page (sites change their markup), the notes bar says so; open it to copy a debug report (page structure only, never your chat text) and paste it in an issue.
 - `src/ui-css.js`: styles, isolated in a shadow root so they never clash with the site.
 - `src/popup.*`: the toolbar popup. The background also checks GitHub twice a day for a newer release (no other network calls).
 
@@ -100,7 +109,7 @@ The prompt for each note asks Claude for a margin-sized reply (about 120 words, 
 
 - **Neither site has a public API for this.** Margin uses claude.ai's own private endpoints and ChatGPT's own page. If either site changes, Margin can break until it's updated. Each site's code is one small file, so fixes are quick. Please [open an issue](../../issues) if something stops working.
 - **On Claude, side chats show up in your history** (one per conversation you ask about). On ChatGPT nothing is saved there, but you'll see the ChatGPT helper tab next to yours while you use Margin. If an answer gets stuck, *Show me the ChatGPT tab* in the bubble takes you there.
-- **Kept bubbles live in this browser**, not synced across devices yet.
+- **Notes live in this browser**, not synced across devices yet. *Export* in the notes bar saves them as Markdown.
 
 ## Develop
 
@@ -110,6 +119,9 @@ git clone https://github.com/fakitson/margin && cd margin
 node test/e2e.mjs            # end-to-end test in real Chromium against a mock claude.ai (needs Playwright)
 node test/e2e-chatgpt.mjs    # same for a mock chatgpt.com
 node test/e2e-claude-fallback.mjs  # claude.ai's API "breaks": answers must still arrive via a helper tab
+node test/e2e-projects.mjs   # side chats land in the right Claude / ChatGPT project
+node test/e2e-canvas.mjs     # drag, pin, colours, resize, notes bar, persistence, many-notes performance
+node test/e2e-bar.mjs        # the notes bar on its own
 node test/e2e.mjs --record   # records test/out/demo.webm
 npm run build                # builds dist/margin.zip and dist/margin-firefox.zip
 ```
@@ -119,9 +131,11 @@ The e2e tests load the real extension, serve stand-in chat pages at `https://cla
 ### Roadmap
 
 - [ ] Chrome Web Store + addons.mozilla.org listing
-- [ ] Projects: share notes and memory across all chats of one course or problem set
-- [ ] Export a chat with its notes to Markdown / PDF
-- [ ] Drag notes around freely, canvas style
+- [x] Drag notes around freely, canvas style
+- [x] Side chats inside the same Claude / ChatGPT Project
+- [x] Export a chat's notes to Markdown
+- [ ] Share notes and memory across all chats of one Project
+- [ ] Sync notes across devices
 
 PRs welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). If Margin saves you during exam season, a ⭐ helps other students find it, and so does telling your study group:
 
