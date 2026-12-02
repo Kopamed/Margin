@@ -874,7 +874,17 @@ const __marginMain = () => {
   // ChatGPT: the "g-p-…" project in the address; claude.ai: the main chat's project; Gemini: none
   const helperProject = () =>
     (site.name === "chatgpt" ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : site.name === "claude" ? store.sideProject && store.sideProject.uuid : null) || null;
+  // the first time, say why a tab of the site appears
+  let helperExplained = true;
+  chrome.storage.local.get("helperExplained").then((r) => (helperExplained = !!r.helperExplained)).catch(() => {});
+  function explainHelper() {
+    if (helperExplained || !site.usesHelper) return;
+    helperExplained = true;
+    chrome.storage.local.set({ helperExplained: true }).catch(() => {});
+    toast(`Margin asks ${site.label} in a background tab. Leave it open; it closes by itself when you're done.`, 9000);
+  }
   async function askHelper(note, follow, onText) {
+    explainHelper();
     const ctx = await contextOf(note);
     // If the helper tab no longer holds this note's chat, it starts over with everything.
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
@@ -1332,7 +1342,20 @@ const __marginMain = () => {
     Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 6, innerWidth - palette.offsetWidth - 8))}px`, top: `${top}px` });
   }
   // the palette doesn't follow its note, so it goes away when the page scrolls
-  addEventListener("scroll", () => palette && closePalette(), { capture: true, passive: true });
+  // things that point at a spot on the page don't follow it when it scrolls: put them away
+  addEventListener(
+    "scroll",
+    () => {
+      if (palette) closePalette();
+      if (selChip.style.display !== "none") selChip.style.display = "none";
+      if (hoverLine) {
+        clearTimeout(hideTimer);
+        hoverMark.classList.remove("on");
+        hoverLine = null;
+      }
+    },
+    { capture: true, passive: true }
+  );
   window.addEventListener(
     "pointerdown",
     (e) => {

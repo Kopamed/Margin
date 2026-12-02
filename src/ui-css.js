@@ -25,7 +25,7 @@ svg.wires circle { opacity: .9; }
 .hover-mark.on { opacity: 1; }
 .dark .hover-mark { background: rgba(224,138,103,.10); box-shadow: inset 3px 0 0 rgba(224,138,103,.5); }
 .hover-mark.hint.on::after {
-  content: "double-click to ask"; position: absolute; right: 8px; bottom: calc(100% + 2px);
+  content: "double-click to ask about this line"; position: absolute; right: 8px; bottom: calc(100% + 2px);
   font-size: 11px; color: var(--muted); background: var(--paper); border: 1px solid var(--line);
   border-radius: 6px; padding: 1px 6px; white-space: nowrap; opacity: 0; animation: hint .2s ease .7s forwards;
 }

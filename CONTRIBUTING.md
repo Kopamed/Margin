@@ -11,7 +11,7 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 
 | File | What it does |
 | --- | --- |
-| `src/content.js` | Everything on the page: finding answer lines, hover, double-click, bubbles, layout |
+| `src/content.js` | Everything on the page: finding answer lines, hover, double-click, notes, layout |
 | `src/claude-api.js` | The only code that calls claude.ai's private web API |
 | `src/helper.js` | The "helper tab" that asks ChatGPT and Gemini (always) or Claude (fallback) by typing like a person |
 | `src/background.js` | Opens/reuses helper tabs, update check |
