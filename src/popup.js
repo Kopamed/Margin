@@ -1,10 +1,10 @@
 // Toolbar popup: on/off per site, ChatGPT history choice, version and update notice, links.
 const $ = (id) => document.getElementById(id);
-const DEFAULTS = { claude: true, chatgpt: true };
+const DEFAULTS = { claude: true, chatgpt: true, gemini: true };
 
 chrome.storage.local.get("enabled").then(({ enabled }) => {
   const on = { ...DEFAULTS, ...(enabled || {}) };
-  for (const site of ["claude", "chatgpt"]) {
+  for (const site of Object.keys(DEFAULTS)) {
     $(site).checked = on[site];
     $(site).onchange = () => {
       on[site] = $(site).checked;

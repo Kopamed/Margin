@@ -1,5 +1,5 @@
 // Margin's background worker. When a site has to be asked "by hand" (always on
-// ChatGPT; on claude.ai only if its private API fails), it keeps a helper tab
+// ChatGPT and Gemini; on claude.ai only if its private API fails), it keeps a helper tab
 // of that site (one per project) open next to your chat, with your own login, and passes
 // questions to it and answers back. A real tab is used (not a hidden frame)
 // because these sites only behave normally as top-level pages.
@@ -7,16 +7,27 @@
 const URLS = {
   chatgpt: "https://chatgpt.com/?temporary-chat=true",
   claude: "https://claude.ai/new?incognito=true",
+  gemini: "https://gemini.google.com/app", // no temporary-chat address that we know of: saved in your Gemini activity
 };
-const siteOf = (sender) => (/^https:\/\/([a-z0-9-]+\.)*chatgpt\.com\//.test(sender.url || sender.origin + "/") ? "chatgpt" : "claude");
+const NAMES = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+const siteOf = (sender) => {
+  const u = sender.url || sender.origin + "/";
+  if (/^https:\/\/([a-z0-9-]+\.)*chatgpt\.com\//.test(u)) return "chatgpt";
+  if (/^https:\/\/gemini\.google\.com\//.test(u)) return "gemini";
+  return "claude";
+};
+const siteOfUrl = (url) => siteOf({ url });
 // Only well-formed project ids get into a URL.
-const cleanProject = (site, p) => (typeof p === "string" && (site === "chatgpt" ? /^g-p-[a-z0-9-]{1,120}$/i : /^[0-9a-f-]{8,64}$/i).test(p) ? p : null);
+// (Gemini has no projects Margin asks in.)
+const cleanProject = (site, p) => (site !== "gemini" && typeof p === "string" && (site === "chatgpt" ? /^g-p-[a-z0-9-]{1,120}$/i : /^[0-9a-f-]{8,64}$/i).test(p) ? p : null);
 // One helper "slot" per site and project, so different projects never share a chat.
 const slotKey = (site, project) => (project ? `${site}:${project}` : site);
 const slotsOf = (site) => Object.entries(state).filter(([k]) => k === site || k.startsWith(site + ":")).map(([, st]) => st);
 // Where the helper asks: inside the same project as your chat if there is one;
 // otherwise a temporary chat, or (ChatGPT, if you chose so in the popup) a normal saved one.
+// Gemini: always a new normal chat.
 async function helperUrl(site, project) {
+  if (site === "gemini") return URLS.gemini;
   if (site === "chatgpt") {
     if (project) return `https://chatgpt.com/g/${project}/project`;
     const { saveGptHistory } = await chrome.storage.local.get("saveGptHistory").catch(() => ({}));
@@ -26,7 +37,7 @@ async function helperUrl(site, project) {
 }
 const isTemporary = (url) => /temporary-chat=true|incognito=true/.test(url || "");
 // per slot: which tab is the helper, which address it opened, and which bubble's chat it currently holds
-let state = { chatgpt: { workerTabId: null, heldKey: null, url: null }, claude: { workerTabId: null, heldKey: null, url: null } };
+let state = Object.fromEntries(Object.keys(URLS).map((site) => [site, { workerTabId: null, heldKey: null, url: null }]));
 const IDLE_MINUTES = 10;
 const ready = new Map(); // tabId -> { promise, resolve }
 let queue = Promise.resolve();
@@ -79,7 +90,7 @@ async function freshChat(st, url, originTab) {
   saveState();
   const r = readyFor(st.workerTabId);
   const ok = await Promise.race([r.promise, new Promise((res) => setTimeout(() => res({ ok: false, timeout: true }), 40000))]);
-  const name = url.includes("chatgpt") ? "ChatGPT" : "Claude";
+  const name = NAMES[siteOfUrl(url)];
   if (!ok || !ok.ok) throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
 }
 

@@ -1,7 +1,8 @@
-// Margin should look and behave the same on claude.ai and chatgpt.com. This runs
-// one identical interaction suite on both stand-in pages and fails if any step
-// behaves differently. Only "how the question is sent" differs between sites
-// (claude.ai's API vs a background ChatGPT tab), and that is invisible here.
+// Margin should look and behave the same on claude.ai, chatgpt.com and
+// gemini.google.com. This runs one identical interaction suite on all three stand-in
+// pages and fails if any step behaves differently on any of them. Only "how the
+// question is sent" differs between sites (claude.ai's API vs a background ChatGPT
+// or Gemini tab), and that is invisible here.
 // Run: node test/e2e-parity.mjs
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -51,7 +52,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     return;
   }
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(fs.readFileSync(path.join(here, host === "claude.ai" ? "mock-claude.html" : "mock-chatgpt.html")));
+  const mock = { "claude.ai": "mock-claude.html", "gemini.google.com": "mock-gemini.html" }[host] || "mock-chatgpt.html";
+  res.end(fs.readFileSync(path.join(here, mock)));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
@@ -64,7 +66,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP gemini.google.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`,
     "--ignore-certificate-errors",
   ],
 });
@@ -72,6 +74,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
 const SITES = {
   claude: { url: "https://claude.ai/chat/11111111-2222-4333-8444-555555555555", answer: ".font-claude-response", line: "no deflection and no slope", line2: "Put the fixed support" },
   chatgpt: { url: "https://chatgpt.com/c/abcdef12-3456-7890-abcd-ef1234567890", answer: '[data-message-author-role="assistant"]', line: "cosine coefficient", line2: "only odd" },
+  gemini: { url: "https://gemini.google.com/app/1a2b3c4d5e6f7a8b", answer: "model-response", line: "cosine coefficient", line2: "only odd" },
 };
 
 async function suite(name) {
@@ -279,13 +282,16 @@ async function suite(name) {
 const res = {};
 for (const name of Object.keys(SITES)) res[name] = await suite(name);
 let failed = false;
-const labels = res.claude.map(([l]) => l);
-for (let i = 0; i < labels.length; i++) {
-  const c = res.claude[i];
-  const g = res.chatgpt[i] || ["(missing)", false];
-  const same = c[1] && g[1];
-  if (!same) failed = true;
-  console.log(`${same ? "PASS" : "FAIL"}  ${c[0].replace(/ \(.*/, "")}  [claude ${c[1] ? "ok" : "FAILED"} · chatgpt ${g[1] ? "ok" : "FAILED"}]${!c[1] ? ` claude: ${c[0]}` : ""}${!g[1] ? ` chatgpt: ${g[0]}` : ""}`);
+const names = Object.keys(SITES);
+const steps = Math.max(...names.map((n) => res[n].length));
+for (let i = 0; i < steps; i++) {
+  const row = names.map((n) => [n, res[n][i] || ["(missing)", false]]);
+  const all = row.every(([, r]) => r[1]);
+  if (!all) failed = true;
+  const label = (row.find(([, r]) => r[0] !== "(missing)") || row[0])[1][0].replace(/ \(.*/, "");
+  const marks = row.map(([n, r]) => `${n} ${r[1] ? "ok" : "FAILED"}`).join(" · ");
+  const why = row.filter(([, r]) => !r[1]).map(([n, r]) => ` ${n}: ${r[0]}`).join("");
+  console.log(`${all ? "PASS" : "FAIL"}  ${label}  [${marks}]${why}`);
 }
 if (failed) process.exitCode = 1;
 await ctx.close();
