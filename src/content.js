@@ -237,13 +237,14 @@ const __marginMain = () => {
   // Every note is saved (shortly after it changes), so your notebook is still
   // there next time you open this chat.
   let saveTimer = 0;
+  let lastSaved = ""; // what this tab wrote last, so its own saves aren't mistaken for another tab's
   function save() {
     clearTimeout(saveTimer);
     saveTimer = 0;
     if (!convKey) return;
-    const { busy, error, ...rest } = store; // eslint-disable-line no-unused-vars
-    const data = { ...rest, sideConvId: store.sideConvId, sideProject: store.sideProject || null, notes: store.notes.map(({ busy, error, ...n }) => n) };
+    const data = { sideConvId: store.sideConvId, sideProject: store.sideProject || null, notes: store.notes.map(({ busy, error, ...n }) => n) };
     try {
+      lastSaved = JSON.stringify(data);
       if (data.notes.length || data.sideConvId) chrome.storage.local.set({ [storageKey(convKey)]: data }).catch(() => {});
       else chrome.storage.local.remove(storageKey(convKey)).catch(() => {});
     } catch {
@@ -1534,8 +1535,9 @@ const __marginMain = () => {
   }
   // Another tab of the same chat changed its notes: pick them up when you come back.
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area !== "local" || !convKey || !ch[storageKey(convKey)] || document.hasFocus() || saveTimer) return;
-    if (store.notes.some((n) => n.busy)) return;
+    const c = area === "local" && convKey && ch[storageKey(convKey)];
+    if (!c || saveTimer || JSON.stringify(c.newValue || { sideConvId: null, sideProject: null, notes: [] }) === lastSaved) return;
+    if (document.hasFocus() || store.notes.some((n) => n.busy)) return;
     convKey = null; // forces a reload of this chat's notes
     onRoute();
   });
