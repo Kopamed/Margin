@@ -131,6 +131,7 @@ const __marginMain = () => {
     // KaTeX keeps the original TeX in an annotation (Gemini also in data-math); prefer it so the model sees real math.
     const wrap = el.parentElement && el.parentElement.closest("[data-math]");
     if (wrap) return norm(`$$${wrap.getAttribute("data-math")}$$`);
+    if (!el.querySelector(".katex, [data-math]")) return norm(el.textContent); // plain text: no copy needed
     const clone = el.cloneNode(true);
     clone.querySelectorAll("[data-math]").forEach((k) => {
       const t = k.getAttribute("data-math");
@@ -387,12 +388,17 @@ const __marginMain = () => {
     // most once a second: while a reply streams, the page changes on every token.
     const miss = anchorMiss.get(note.id);
     if (miss && miss.gen === domGen) return null;
-    if (miss && performance.now() - miss.t < 1000) {
-      if (!missTimer) missTimer = setTimeout(() => ((missTimer = 0), schedule()), 1000);
+    // and the longer it stays lost, the less often (1 s, 2 s, 4 s … up to 30 s)
+    const wait = miss ? Math.min(30000, 1000 * 2 ** miss.n) : 0;
+    if (miss && performance.now() - miss.t < wait) {
+      if (!missTimer) missTimer = setTimeout(() => ((missTimer = 0), schedule()), wait);
       return null;
     }
     const msgs = site.assistantMessages();
+    // quick check on the answer's whole text before looking at its lines one by one
+    const probe = note.lineText.split("$")[0].slice(0, 24).trim();
     const tryMsg = (msg) => {
+      if (probe.length >= 8 && !norm(msg.textContent).includes(probe)) return null;
       const lines = linesOf(msg);
       return lines.find((l) => lineText(l) === note.lineText) || lines.find((l) => lineText(l).startsWith(note.lineText.slice(0, 60)));
     };
@@ -401,7 +407,7 @@ const __marginMain = () => {
     if (el) {
       anchorCache.set(note.id, el);
       anchorMiss.delete(note.id);
-    } else anchorMiss.set(note.id, { gen: domGen, t: performance.now() });
+    } else anchorMiss.set(note.id, { gen: domGen, t: performance.now(), n: miss ? Math.min(miss.n + 1, 5) : 0 });
     return el || null;
   }
   const msgOfCache = new WeakMap();
