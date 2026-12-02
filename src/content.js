@@ -5,7 +5,8 @@ const __marginMain = () => {
   window.__marginLoaded = true;
 
   const API = window.MarginClaude;
-  const COLORS = ["#c96442", "#2f7d6d", "#5b5bd6", "#b5832a", "#b8487a", "#3b7bbf"];
+  const COLORS = ["#c96442", "#2f7d6d", "#5b5bd6", "#b5832a", "#b8487a", "#3b7bbf", "#c2413b", "#6b7280"];
+  const COLOR_NAMES = ["Clay", "Green", "Indigo", "Gold", "Rose", "Blue", "Red", "Grey"];
   const LINE_SEL = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, .katex-display, tr";
   const ATOMIC_SEL = "pre, .katex-display, tr, blockquote";
   const MORE = ["Simpler", "More detail", "Give an example"]; // one-click follow-ups under an answer
@@ -196,39 +197,70 @@ const __marginMain = () => {
   const quoteHtml = (q) => renderMd(String(q).replace(/\$\$/g, "$").replace(/\n/g, " ")).replace(/<\/?p>/g, " ");
 
   // ---------- state ----------
+  // A note is a sticky note on one line of an answer:
+  //   state: "open" | "folded" (title only) | "min" (only in the notes bar)
+  //   mode:  "dock" (lined up next to its line, never over the answer)
+  //        | "free" (where you dropped it; scrolls with the answer)
+  //        | "pin"  (stuck to the screen; stays put while you scroll)
   let convKey = null;
   let store = { sideConvId: null, notes: [] }; // persisted per conversation
   let hidden = false;
-  const live = new Map(); // note id -> { card, el, height }
+  const live = new Map(); // note id -> { card, pin, h, ... }
   let composer = null; // { line, msg, quote, card }
+  let focusedId = null;
+  let zTop = 10;
 
   const storageKey = (k) => `margin:${site.name}:${k}`;
+  function migrate(n) {
+    if (!n.state) n.state = n.collapsed ? "folded" : "open";
+    if (!["open", "folded", "min"].includes(n.state)) n.state = "open";
+    if (!["dock", "free", "pin"].includes(n.mode)) n.mode = "dock";
+    if (n.mode === "free" && !n.off) n.mode = "dock";
+    if (n.mode === "pin" && !n.scr) n.mode = "dock";
+    delete n.collapsed;
+    delete n.kept;
+    if (!Array.isArray(n.turns) || !n.turns.length) n.turns = [{ q: "?", a: "" }];
+    const last = n.turns[n.turns.length - 1];
+    if (!last.a) n.error = "This answer was interrupted. Try again.";
+    return n;
+  }
   async function load(k) {
     try {
       const got = await chrome.storage.local.get(storageKey(k));
-      return got[storageKey(k)] || { sideConvId: null, notes: [] };
+      const s = got[storageKey(k)] || { sideConvId: null, notes: [] };
+      s.notes = (s.notes || []).filter((n) => n && n.id).map(migrate);
+      return s;
     } catch {
       return { sideConvId: null, notes: [] };
     }
   }
+  // Every note is saved (shortly after it changes), so your notebook is still
+  // there next time you open this chat.
+  let saveTimer = 0;
   function save() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
     if (!convKey) return;
-    const data = {
-      sideConvId: store.sideConvId,
-      notes: store.notes.filter((n) => n.kept).map(({ busy, error, ...n }) => n),
-    };
+    const { busy, error, ...rest } = store; // eslint-disable-line no-unused-vars
+    const data = { ...rest, sideConvId: store.sideConvId, notes: store.notes.map(({ busy, error, ...n }) => n) };
     try {
-      chrome.storage.local.set({ [storageKey(convKey)]: data });
+      if (data.notes.length || data.sideConvId) chrome.storage.local.set({ [storageKey(convKey)]: data }).catch(() => {});
+      else chrome.storage.local.remove(storageKey(convKey)).catch(() => {});
     } catch {
       /* extension reloaded; ignore */
     }
   }
+  const saveSoon = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 250);
+  };
+  addEventListener("pagehide", () => saveTimer && save());
 
   // ---------- overlay UI ----------
   const host = document.createElement("margin-notes");
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
-  style.textContent = window.MarginCSS;
+  style.textContent = window.MarginCSS + (window.MarginBar ? window.MarginBar.css || "" : "");
   shadow.appendChild(style);
   fetch(chrome.runtime.getURL("vendor/katex/katex.min.css"))
     .then((r) => r.text())
@@ -251,9 +283,9 @@ const __marginMain = () => {
   wires.setAttribute("class", "wires");
   const hoverMark = h("div", "hover-mark");
   const selChip = h("div", "sel-chip", "Ask about this ✦");
-  const pill = h("div", "pill");
+  const barMount = h("div", "bar-mount");
   clip.append(wires, hoverMark);
-  root.append(clip, selChip, pill);
+  root.append(clip, selChip, barMount);
   shadow.appendChild(root);
   [selChip, hoverMark].forEach((e) => (e.style.display = "none"));
   const mount = () => {
@@ -261,18 +293,51 @@ const __marginMain = () => {
   };
   mount();
 
-  function toast(msg, ms = 3500) {
+  function toast(msg, ms = 3500, action) {
+    root.querySelectorAll(".toast").forEach((t) => t.remove());
     const t = h("div", "toast");
-    t.textContent = msg;
+    t.appendChild(document.createTextNode(msg));
+    if (action) {
+      const b = h("button", "toast-act");
+      b.textContent = action.label;
+      b.onclick = () => {
+        t.remove();
+        action.run();
+      };
+      t.appendChild(b);
+    }
     root.appendChild(t);
     setTimeout(() => t.remove(), ms);
   }
 
+  // Card heights are measured by a ResizeObserver, so layout never has to ask
+  // the browser for them in the middle of moving things (that's what makes
+  // pages with many notes stutter).
+  const heights = new WeakMap(); // card -> height
+  const ro = new ResizeObserver((entries) => {
+    let changed = false;
+    for (const e of entries) {
+      const hgt = Math.round(e.target.offsetHeight);
+      if (hgt > 0 && heights.get(e.target) !== hgt) {
+        heights.set(e.target, hgt);
+        changed = true;
+      }
+    }
+    if (changed) schedule();
+  });
+  const heightOf = (card) => heights.get(card) || 80;
+  const setS = (el, k, v) => {
+    if (el.style[k] !== v) el.style[k] = v;
+  };
+  const show = (el, on, how = "block") => setS(el, "display", on ? how : "none");
+
   // ---------- anchors ----------
   const anchorCache = new Map(); // note id -> element
+  const anchorMiss = new Map(); // note id -> domGen when last not found
   function findAnchor(note) {
     const cached = anchorCache.get(note.id);
     if (cached && cached.isConnected) return cached;
+    if (anchorMiss.get(note.id) === domGen) return null;
     const msgs = site.assistantMessages();
     const tryMsg = (msg) => {
       const lines = linesOf(msg);
@@ -280,8 +345,19 @@ const __marginMain = () => {
     };
     let el = msgs[note.msgIndex] && tryMsg(msgs[note.msgIndex]);
     if (!el) for (const m of msgs) if ((el = tryMsg(m))) break;
-    if (el) anchorCache.set(note.id, el);
+    if (el) {
+      anchorCache.set(note.id, el);
+      anchorMiss.delete(note.id);
+    } else anchorMiss.set(note.id, domGen);
     return el || null;
+  }
+  const msgOfCache = new WeakMap();
+  function msgOf(el) {
+    const c = msgOfCache.get(el);
+    if (c && c.gen === domGen) return c.msg;
+    const msg = site.assistantMessages().find((m) => m.contains(el)) || el;
+    msgOfCache.set(el, { gen: domGen, msg });
+    return msg;
   }
 
   function scrollViewport(el) {
@@ -294,7 +370,7 @@ const __marginMain = () => {
     return { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
   }
 
-  // ---------- hover "+" and selection chip ----------
+  // ---------- hover highlight and selection chip ----------
   let hoverLine = null;
   let hideTimer = null;
   function lineAt(target) {
@@ -334,11 +410,13 @@ const __marginMain = () => {
     }, 180);
   }
   const hitAt = (e) => {
+    if (e.target === host) return null; // the mouse is on one of Margin's own notes
     let hit = lineAt(e.target);
     if (!hit) {
       // something transparent may sit on top of the text; look underneath it
       for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
-        if (el === host || el === document.body || el === document.documentElement) continue;
+        if (el === host) return null;
+        if (el === document.body || el === document.documentElement) continue;
         if ((hit = lineAt(el))) break;
       }
     }
@@ -347,7 +425,7 @@ const __marginMain = () => {
   window.addEventListener(
     "mousemove",
     (e) => {
-      if (!convKey || hidden || composer) return hoverLine && hideHoverSoon();
+      if (!convKey || hidden || composer || drag) return hoverLine && hideHoverSoon();
       const hit = hitAt(e);
       if (hit) showHover(hit);
       else if (hoverLine) hideHoverSoon();
@@ -395,16 +473,27 @@ const __marginMain = () => {
 
   // ---------- composer ----------
   function closeComposer() {
-    if (composer) composer.card.remove();
+    if (composer) {
+      ro.unobserve(composer.card);
+      composer.card.remove();
+    }
     composer = null;
     schedule();
+  }
+  // New notes take the colour used least so far, so neighbours look different.
+  function nextColor() {
+    const used = new Map(COLORS.map((c) => [c, 0]));
+    for (const n of store.notes) if (used.has(n.color)) used.set(n.color, used.get(n.color) + 1);
+    let best = COLORS[0];
+    for (const c of COLORS) if (used.get(c) < used.get(best)) best = c;
+    return best;
   }
   function openComposer(lineEl, msg, quote) {
     closeComposer();
     hoverMark.classList.remove("on");
     hoverLine = null;
-    const accent = COLORS[store.notes.length % COLORS.length];
-    const card = h("div", "card");
+    const accent = nextColor();
+    const card = h("div", "card composer");
     card.style.setProperty("--accent", accent);
     card.innerHTML = `
       <div class="quote"><b>On:</b> ${quoteHtml(quote)}</div>
@@ -439,7 +528,9 @@ const __marginMain = () => {
       } else if (e.key === "Escape") closeComposer();
     });
     ["keypress", "keyup", "input"].forEach((t) => ta.addEventListener(t, (e) => e.stopPropagation()));
+    card.style.zIndex = String(++zTop + 1000);
     clip.appendChild(card);
+    ro.observe(card);
     composer = { lineEl, msg, quote, card, accent };
     schedule();
     ta.focus();
@@ -476,7 +567,7 @@ const __marginMain = () => {
   async function ensureSideConversation() {
     if (store.sideConvId) return store.sideConvId;
     store.sideConvId = await API.createConversation(`✎ Margin notes · ${site.title()}`.slice(0, 120));
-    save();
+    saveSoon();
     return store.sideConvId;
   }
 
@@ -490,11 +581,13 @@ const __marginMain = () => {
       color: accent,
       turns: [{ q: question, a: "" }],
       lastUuid: null,
-      collapsed: false,
+      state: "open",
+      mode: "dock",
       createdAt: Date.now(),
     };
     anchorCache.set(note.id, at.lineEl);
     store.notes.push(note);
+    focusedId = note.id;
     const prompt = (note.firstPrompt = [
       "I'm studying an answer you gave me and have a question about ONE specific part of it.",
       ctx.question && `<my_original_question>\n${ctx.question}\n</my_original_question>`,
@@ -505,12 +598,13 @@ const __marginMain = () => {
     ]
       .filter(Boolean)
       .join("\n\n"));
+    saveSoon();
     await runTurn(note, prompt, null);
   }
 
   async function followUp(note, question) {
     note.turns.push({ q: question, a: "" });
-    note.collapsed = false;
+    if (note.state !== "open") note.state = "open";
     const prompt = `${question}\n\n(Still about the same part. Keep it short.)`;
     await runTurn(note, prompt, note.lastUuid);
   }
@@ -525,7 +619,9 @@ const __marginMain = () => {
     // If the helper tab no longer holds this bubble's chat, it starts over with everything.
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const fullPrompt = note.turns.length === 1 ? note.firstPrompt : `${note.firstPrompt || ""}\n\n${past}\n\nNow: ${prompt}`;
-    return window.MarginHelper.send({ key: note.id, prompt: note.turns.length === 1 ? note.firstPrompt : prompt, fullPrompt, onText });
+    const res = await window.MarginHelper.send({ key: note.id, prompt: note.turns.length === 1 ? note.firstPrompt : prompt, fullPrompt, onText });
+    if (res && res.chatUrl) note.chatUrl = res.chatUrl;
+    return res;
   }
 
   async function askApi(note, prompt, parentUuid, onText) {
@@ -577,7 +673,7 @@ const __marginMain = () => {
     }
     note.busy = false;
     renderNote(note);
-    save();
+    saveSoon();
   }
 
   const isDeadContext = (e) => /context invalidated|Extension context|Receiving end does not exist|background part isn't running/i.test(String(e && e.message));
@@ -592,103 +688,503 @@ const __marginMain = () => {
     return `Couldn't reach Claude (${e.message}). claude.ai may have changed something; please open an issue.`;
   }
 
-  // ---------- notes ----------
-  function renderNote(note, streamingOnly) {
-    if (!store.notes.includes(note)) return; // closed (an answer may still be arriving)
-    let rec = live.get(note.id);
-    if (!rec) {
-      const card = h("div", "card");
-      card.dataset.id = note.id;
-      rec = { card, pin: h("div", "pin") };
-      live.set(note.id, rec);
-      clip.appendChild(card);
-      clip.appendChild(rec.pin);
-      rec.pin.onclick = () => {
-        note.collapsed = !note.collapsed;
-        renderNote(note);
-        save();
-      };
-    }
-    const { card } = rec;
-    card.style.setProperty("--accent", note.color);
-    rec.pin.style.background = note.color;
-    rec.pin.textContent = String(store.notes.indexOf(note) + 1);
-    card.classList.toggle("collapsed", !!note.collapsed);
+  // ---------- notes: one sticky note per question ----------
+  const byId = (id) => store.notes.find((n) => n.id === id);
+  const sideChatUrl = (note) => note.chatUrl || (!IS_GPT && !note.viaHelper && store.sideConvId ? `/chat/${store.sideConvId}` : null);
 
-    const body = note.turns
+  function turnsHtml(note) {
+    return note.turns
       .map((t, i) => {
         const last = i === note.turns.length - 1;
         const a = t.a ? renderMd(t.a) : last && note.busy ? '<span class="dots">Thinking</span>' : "";
         return `<div class="q">${esc(t.q)}</div><div class="a">${a}</div>`;
       })
       .join("");
-    if (streamingOnly && card.querySelector(".body")) {
-      card.querySelector(".body").innerHTML = body;
-      schedule();
+  }
+
+  function recFor(note) {
+    let rec = live.get(note.id);
+    if (rec) return rec;
+    const card = h("div", "card");
+    card.dataset.id = note.id;
+    const pin = h("div", "pin");
+    pin.title = "Show this note";
+    rec = { card, pin };
+    live.set(note.id, rec);
+    clip.append(card, pin);
+    ro.observe(card);
+    pin.onclick = () => {
+      const n = byId(card.dataset.id);
+      if (!n) return;
+      n.state = n.state === "open" ? "folded" : "open";
+      focusedId = n.id;
+      front(rec);
+      renderNote(n);
+      saveSoon();
+    };
+    // One set of listeners per card; buttons say what they do with data-act.
+    card.addEventListener("click", (e) => onCardClick(e, byId(card.dataset.id), rec));
+    card.addEventListener("pointerdown", (e) => onCardPointerDown(e, byId(card.dataset.id), rec));
+    card.addEventListener("dblclick", (e) => {
+      const n = byId(card.dataset.id);
+      if (n && e.target.closest(".head") && !e.target.closest("button") && n.mode !== "dock") dock(n);
+    });
+    card.addEventListener("keydown", (e) => {
+      const input = e.target.closest && e.target.closest(".foot input");
+      if (!input) return;
+      e.stopPropagation();
+      const n = byId(card.dataset.id);
+      if (e.key === "Enter" && n && norm(input.value) && !n.busy) {
+        const q = norm(input.value);
+        input.value = "";
+        followUp(n, q);
+      } else if (e.key === "Escape") input.blur();
+    });
+    ["keypress", "keyup", "input"].forEach((t) => card.addEventListener(t, (e) => e.target.closest && e.target.closest("input, textarea") && e.stopPropagation()));
+    return rec;
+  }
+
+  function destroyRec(id) {
+    const rec = live.get(id);
+    if (!rec) return;
+    ro.unobserve(rec.card);
+    rec.card.remove();
+    rec.pin.remove();
+    live.delete(id);
+  }
+
+  function renderNote(note, streamingOnly) {
+    if (!store.notes.includes(note)) return; // deleted (an answer may still be arriving)
+    const rec = recFor(note);
+    const { card } = rec;
+    card.style.setProperty("--accent", note.color);
+    rec.pin.style.background = note.color;
+    card.classList.toggle("folded", note.state === "folded");
+    card.classList.toggle("expanded", !!note.expanded);
+    card.classList.toggle("free", note.mode === "free");
+    card.classList.toggle("pinned", note.mode === "pin");
+    card.classList.toggle("busy", !!note.busy);
+    card.classList.toggle("sized", !!note.h && note.state === "open");
+    const turnsEl = card.querySelector(".turns");
+    if (streamingOnly && turnsEl) {
+      const body = card.querySelector(".body");
+      const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+      turnsEl.innerHTML = turnsHtml(note);
+      if (atEnd) body.scrollTop = body.scrollHeight;
+      barSoon();
       return;
     }
-    const link = !IS_GPT && store.sideConvId ? `<a class="icon" href="/chat/${store.sideConvId}" target="_blank" title="Open the side chat on claude.ai">↗</a>` : "";
+    // keep whatever you were typing in the follow-up box
+    const oldInput = card.querySelector(".foot input");
+    const typed = oldInput ? oldInput.value : "";
+    const hadFocus = oldInput && shadow.activeElement === oldInput;
+    const last = note.turns[note.turns.length - 1];
+    const link = sideChatUrl(note);
+    const title = `Asked: ${note.turns[0].q}`;
     card.innerHTML = `
-      <div class="quote" title="Click to fold or unfold"><b>${esc(note.turns[0].q)}</b> · ${quoteHtml(note.quote)}</div>
-      <div class="body">${body}${!note.busy && !note.error && note.turns[note.turns.length - 1].a ? `<div class="more">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}${note.error ? `<div class="err">${esc(note.error)} ${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}</div>
+      <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
+        <button class="dot" data-act="color" title="Colour"></button>
+        <div class="title" data-act="fold"><b>${esc(note.turns[0].q)}</b>${note.busy ? ' <span class="dots"></span>' : ""}</div>
+        ${note.mode !== "dock" ? '<button class="hb" data-act="dock" title="Put it back next to its line">↺</button>' : ""}
+        <button class="hb" data-act="expand" title="${note.expanded ? "Make it smaller" : "Make it bigger"}">${note.expanded ? "⤡" : "⤢"}</button>
+        <button class="hb${note.mode === "pin" ? " on" : ""}" data-act="pin" title="${note.mode === "pin" ? "Unpin (it goes back to scrolling with the answer)" : "Pin to the screen: it stays put while you scroll"}">📌</button>
+        <button class="hb" data-act="min" title="Minimize to the notes bar">–</button>
+        <button class="hb" data-act="del" title="Delete this note">✕</button>
+      </div>
+      <div class="body">
+        <div class="quote" data-act="goto" title="Scroll to this line">On: ${quoteHtml(note.quote)}</div>
+        <div class="turns">${turnsHtml(note)}</div>
+        ${!note.busy && !note.error && last.a ? `<div class="more">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}
+        ${note.error ? `<div class="err">${esc(note.error)} ${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}
+      </div>
       <div class="foot">
         <input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/>
-        ${link}
-        <button class="icon keep${note.kept ? " on" : ""}" data-act="keep" title="${note.kept ? "Kept: stays here next time you open this chat" : "Keep this bubble on the page"}">${note.kept ? "📌 Kept" : "📌 Keep"}</button>
-        <button class="icon" data-act="copy" title="Copy this answer">⧉</button>
-        <button class="icon" data-act="del" title="Close">✕</button>
-      </div>`;
-    card.querySelector(".quote").onclick = () => {
-      note.collapsed = !note.collapsed;
-      renderNote(note);
-      save();
-    };
-    card.querySelector('[data-act="keep"]').onclick = () => {
-      note.kept = !note.kept;
-      renderNote(note);
-      save();
-    };
-    card.querySelector('[data-act="del"]').onclick = () => {
-      store.notes = store.notes.filter((n) => n !== note);
-      rec.card.remove();
-      rec.pin.remove();
-      live.delete(note.id);
-      if (viaHelper(note)) window.MarginHelper.forget(note.id);
-      save();
-      store.notes.forEach((n) => renderNote(n));
-      schedule();
-    };
-    card.querySelector('[data-act="copy"]').onclick = () => {
-      const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
-      navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("Couldn't copy."));
-    };
-    card.querySelectorAll("[data-more]").forEach((b) => (b.onclick = () => !note.busy && followUp(note, b.dataset.more)));
-    const peekBtn = card.querySelector('[data-act="peek"]');
-    if (peekBtn)
-      peekBtn.onclick = async () => {
-        if (!(await window.MarginHelper.show())) peekBtn.textContent = "(the ChatGPT tab was closed; Try again opens a new one)";
-      };
-    const retry = card.querySelector('[data-act="retry"]');
-    if (retry)
-      retry.onclick = () => {
+        ${link ? `<a class="icon" data-act="open" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}">↗</a>` : ""}
+        <button class="icon" data-act="copy" title="Copy this note">⧉</button>
+      </div>
+      <div class="grip" title="Drag to resize"></div>`;
+    card.querySelector(".head").setAttribute("aria-label", title);
+    const input = card.querySelector(".foot input");
+    input.value = typed;
+    if (hadFocus) input.focus();
+    const b = card.querySelector(".body");
+    b.scrollTop = b.scrollHeight;
+    applySize(note, rec);
+    schedule();
+    barSoon();
+  }
+
+  function applySize(note, rec) {
+    const sized = note.h && note.state === "open";
+    setS(rec.card, "height", sized ? `${note.h}px` : "");
+  }
+
+  function front(rec) {
+    rec.z = ++zTop;
+    rec.card.style.zIndex = String(rec.z);
+  }
+
+  function setFocus(note) {
+    if (focusedId === note.id) return;
+    focusedId = note.id;
+    barSoon();
+  }
+
+  function onCardClick(e, note, rec) {
+    if (!note) return;
+    const more = e.target.closest("[data-more]");
+    if (more) return !note.busy && followUp(note, more.dataset.more);
+    const actEl = e.target.closest("[data-act]");
+    if (!actEl) return;
+    const act = actEl.dataset.act;
+    if (rec.justDragged && act === "fold") return;
+    switch (act) {
+      case "fold":
+        note.state = note.state === "open" ? "folded" : "open";
+        break;
+      case "color":
+        return openPalette(note, actEl);
+      case "expand":
+        note.expanded = !note.expanded;
+        note.w = note.h = null; // a fresh size, not the one you dragged to
+        if (note.state !== "open") note.state = "open";
+        break;
+      case "pin":
+        if (note.mode === "pin") {
+          const r = rec.card.getBoundingClientRect();
+          toFree(note, r) || (note.mode = "dock");
+        } else {
+          const r = rec.card.getBoundingClientRect();
+          note.mode = "pin";
+          note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
+          if (!note.w) note.w = Math.round(r.width);
+          toast("Pinned: this note stays on screen while you scroll.", 2500);
+        }
+        break;
+      case "dock":
+        return dock(note);
+      case "min":
+        note.state = "min";
+        toast("Minimized. It's in the notes bar at the bottom.", 2500);
+        break;
+      case "del":
+        return removeNote(note);
+      case "goto":
+        return jump(note.id, { keepState: true });
+      case "copy": {
+        const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
+        navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("Couldn't copy."));
+        return;
+      }
+      case "peek":
+        window.MarginHelper.show().then((shown) => {
+          if (!shown) actEl.textContent = `(the ${site.label} tab was closed; Try again opens a new one)`;
+        });
+        return;
+      case "retry": {
+        if (note.busy) return;
         const t = note.turns[note.turns.length - 1];
         t.a = "";
         runTurn(note, note.turns.length === 1 ? note.firstPrompt : `${t.q}\n\n(Still about the same part. Keep it short.)`, note.lastUuid);
-      };
-    const main = card.querySelector('[data-act="main"]');
-    if (main) main.onclick = () => askInMainChat(note.quote, note.turns[note.turns.length - 1].q);
-    const input = card.querySelector("input");
-    input.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.key === "Enter" && norm(input.value) && !note.busy) followUp(note, norm(input.value));
+        return;
+      }
+      case "main":
+        return askInMainChat(note.quote, note.turns[note.turns.length - 1].q);
+      default:
+        return;
+    }
+    renderNote(note);
+    saveSoon();
+  }
+
+  // Put a note where it is on screen, but tied to its line so it scrolls with it.
+  function toFree(note, r) {
+    const a = findAnchor(note);
+    if (!a) return false;
+    const ar = a.getBoundingClientRect();
+    const mr = msgOf(a).getBoundingClientRect();
+    note.mode = "free";
+    note.off = { dx: Math.round(r.left - mr.left), dy: Math.round(r.top - ar.top) };
+    if (!note.w) note.w = Math.round(r.width);
+    return true;
+  }
+
+  function dock(note) {
+    note.mode = "dock";
+    note.w = note.h = null;
+    note.expanded = false;
+    if (note.state === "min") note.state = "open";
+    renderNote(note);
+    saveSoon();
+  }
+
+  function removeNote(note) {
+    const idx = store.notes.indexOf(note);
+    if (idx < 0) return;
+    store.notes.splice(idx, 1);
+    destroyRec(note.id);
+    if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
+    if (focusedId === note.id) focusedId = null;
+    saveSoon();
+    schedule();
+    barSoon();
+    toast("Note deleted.", 6000, {
+      label: "Undo",
+      run: () => {
+        if (store.notes.includes(note)) return;
+        store.notes.splice(Math.min(idx, store.notes.length), 0, note);
+        renderNote(note);
+        saveSoon();
+      },
     });
-    ["keypress", "keyup", "input"].forEach((t) => input.addEventListener(t, (e) => e.stopPropagation()));
-    const b = card.querySelector(".body");
-    b.scrollTop = b.scrollHeight;
+  }
+
+  // ---------- colour palette ----------
+  let palette = null;
+  function closePalette() {
+    if (palette) palette.remove();
+    palette = null;
+  }
+  function openPalette(note, dotEl) {
+    if (palette && palette.dataset.id === note.id) return closePalette();
+    closePalette();
+    palette = h("div", "palette");
+    palette.dataset.id = note.id;
+    palette.innerHTML = COLORS.map((c, i) => `<button class="sw${c === note.color ? " on" : ""}" data-c="${c}" title="${COLOR_NAMES[i]}" style="background:${c}"></button>`).join("");
+    palette.onclick = (e) => {
+      const sw = e.target.closest("[data-c]");
+      if (!sw) return;
+      note.color = sw.dataset.c;
+      closePalette();
+      renderNote(note);
+      saveSoon();
+    };
+    const r = dotEl.getBoundingClientRect();
+    Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 6, innerWidth - 230))}px`, top: `${r.bottom + 6}px` });
+    root.appendChild(palette);
+  }
+  window.addEventListener("pointerdown", (e) => palette && !e.composedPath().includes(palette) && closePalette(), true);
+
+  // ---------- drag to move, drag the corner to resize ----------
+  let drag = null;
+  function onCardPointerDown(e, note, rec) {
+    if (!note) return;
+    front(rec);
+    setFocus(note);
+    if (e.button !== 0) return;
+    if (e.target.closest(".grip")) return startDrag(e, note, rec, "resize");
+    if (e.target.closest(".head") && !e.target.closest("button")) startDrag(e, note, rec, "move");
+  }
+  function startDrag(e, note, rec, kind) {
+    e.preventDefault(); // no text selection while dragging
+    const card = rec.card;
+    const r0 = card.getBoundingClientRect();
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let moved = false;
+    const move = (ev) => {
+      const dx = ev.clientX - sx;
+      const dy = ev.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved) {
+        moved = true;
+        drag = { note, rec, kind };
+        card.classList.add(kind === "move" ? "dragging" : "resizing");
+        setS(card, "width", `${Math.round(r0.width)}px`);
+        hoverMark.classList.remove("on");
+      }
+      if (kind === "move") {
+        setS(card, "left", `${Math.round(Math.max(-r0.width + 60, Math.min(r0.left + dx, innerWidth - 60)))}px`);
+        setS(card, "top", `${Math.round(Math.max(0, Math.min(r0.top + dy, innerHeight - 30)))}px`);
+      } else {
+        setS(card, "width", `${Math.round(Math.max(220, Math.min(r0.width + dx, innerWidth - r0.left - 8)))}px`);
+        setS(card, "height", `${Math.round(Math.max(110, Math.min(r0.height + dy, innerHeight - r0.top - 8)))}px`);
+        card.classList.add("sized");
+      }
+      schedule();
+    };
+    const up = () => {
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", up, true);
+      removeEventListener("pointercancel", up, true);
+      if (!moved) return;
+      drag = null;
+      card.classList.remove("dragging", "resizing");
+      rec.justDragged = true;
+      setTimeout(() => (rec.justDragged = false), 0);
+      const r = card.getBoundingClientRect();
+      if (kind === "move") {
+        if (note.mode === "pin") note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
+        else if (!toFree(note, r)) {
+          note.mode = "pin";
+          note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
+        }
+        if (!note.w) note.w = Math.round(r.width);
+      } else {
+        note.w = Math.round(r.width);
+        note.h = Math.round(r.height);
+        if (note.state !== "open") note.state = "open";
+      }
+      renderNote(note);
+      saveSoon();
+    };
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", up, true);
+    addEventListener("pointercancel", up, true);
+  }
+
+  // ---------- the notes bar ----------
+  const bar =
+    window.MarginBar &&
+    window.MarginBar.create({
+      mount: barMount,
+      label: site.label,
+      getNotes: () =>
+        store.notes.map((n, i) => ({
+          id: n.id,
+          index: i + 1,
+          color: n.color,
+          title: n.turns[0].q,
+          quote: n.quote,
+          busy: !!n.busy,
+          error: !!n.error,
+          pinned: n.mode === "pin",
+          hidden: n.state === "min",
+          focused: n.id === focusedId,
+        })),
+      actions: {
+        jump: (id) => jump(id),
+        toggleHidden: (id) => {
+          const n = byId(id);
+          if (!n) return;
+          n.state = n.state === "min" ? "open" : "min";
+          if (n.state === "open") {
+            focusedId = n.id;
+            const rec = live.get(n.id);
+            if (rec) front(rec);
+          }
+          renderNote(n);
+          saveSoon();
+        },
+        remove: (id) => {
+          const n = byId(id);
+          if (n) removeNote(n);
+        },
+        tidy: () => tidy(),
+        foldAll: () => {
+          for (const n of store.notes) if (n.state === "open") n.state = "folded";
+          store.notes.forEach((n) => renderNote(n));
+          saveSoon();
+        },
+        setAllHidden: (v) => {
+          for (const n of store.notes) n.state = v ? "min" : n.state === "min" ? "folded" : n.state;
+          store.notes.forEach((n) => renderNote(n));
+          saveSoon();
+        },
+        exportMarkdown: () => exportMarkdown(),
+      },
+    });
+  let barTimer = 0;
+  function barSoon() {
+    if (!bar || barTimer) return;
+    barTimer = setTimeout(() => {
+      barTimer = 0;
+      bar.update();
+    }, 60);
+  }
+
+  function jump(id, { keepState } = {}) {
+    const note = byId(id);
+    if (!note) return;
+    if (!keepState && note.state !== "open") note.state = "open";
+    focusedId = note.id;
+    renderNote(note);
+    saveSoon();
+    const rec = live.get(note.id);
+    if (rec) front(rec);
+    const a = findAnchor(note);
+    if (a) {
+      a.scrollIntoView({ block: "center", behavior: "smooth" });
+      flashLine(a, note.color);
+    } else if (note.mode !== "pin") toast("That line isn't on the page right now. Scroll up to load older messages.", 4000);
+    if (rec) {
+      rec.card.classList.remove("flash");
+      void rec.card.offsetWidth;
+      rec.card.classList.add("flash");
+    }
+  }
+  let flashEl = null;
+  function flashLine(el, color) {
+    if (!flashEl) {
+      flashEl = h("div", "line-flash");
+      clip.appendChild(flashEl);
+    }
+    flashEl.style.setProperty("--accent", color);
+    flashEl.classList.remove("on");
+    flashEl._el = el;
+    void flashEl.offsetWidth;
+    flashEl.classList.add("on");
+    clearTimeout(flashEl._t);
+    flashEl._t = setTimeout(() => {
+      flashEl.classList.remove("on");
+      flashEl._el = null;
+    }, 1600);
     schedule();
   }
 
-  // ---------- layout: notes in the margin, wires back to their line ----------
+  // Tidy up: every note goes back next to its line, folded, except the newest.
+  function tidy() {
+    if (!store.notes.length) return;
+    const before = store.notes.map((n) => ({ n, mode: n.mode, off: n.off, scr: n.scr, w: n.w, h: n.h, expanded: n.expanded, state: n.state }));
+    const newest = store.notes.reduce((a, b) => ((b.createdAt || 0) >= (a.createdAt || 0) ? b : a));
+    for (const n of store.notes) {
+      n.mode = "dock";
+      n.w = n.h = null;
+      n.expanded = false;
+      if (n.state !== "min") n.state = n === newest ? "open" : "folded";
+    }
+    store.notes.forEach((n) => renderNote(n));
+    saveSoon();
+    toast("Tidied up: notes are back next to their lines.", 6000, {
+      label: "Undo",
+      run: () => {
+        for (const b of before) Object.assign(b.n, { mode: b.mode, off: b.off, scr: b.scr, w: b.w, h: b.h, expanded: b.expanded, state: b.state });
+        store.notes.forEach((n) => renderNote(n));
+        saveSoon();
+      },
+    });
+  }
+
+  function exportMarkdown() {
+    if (!store.notes.length) return toast("No notes to export yet.");
+    const title = site.title();
+    const md = [`# Margin notes · ${title}`, "", `_${new Date().toLocaleString()} · ${location.href}_`, ""];
+    for (const n of store.notes) {
+      md.push(`## ${n.turns[0].q}`, "", `> ${n.quote.replace(/\n/g, "\n> ")}`, "");
+      n.turns.forEach((t, i) => {
+        if (i) md.push(`**${t.q}**`, "");
+        md.push(t.a || "_(no answer yet)_", "");
+      });
+    }
+    const text = md.join("\n");
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+      a.download = `Margin notes - ${title.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 80)}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast(`Saved ${store.notes.length} note${store.notes.length > 1 ? "s" : ""} as Markdown.`);
+    } catch {
+      navigator.clipboard.writeText(text).then(() => toast("Copied your notes as Markdown."), () => toast("Couldn't export."));
+    }
+  }
+
+  // ---------- layout ----------
+  // Docked notes line up in the right margin (wide windows) or open up a gap
+  // right under their line (narrow windows), so they never cover the answer.
+  // Notes you moved stay where you put them; pinned notes stay on screen.
   let raf = 0;
   function schedule() {
     if (!raf) raf = requestAnimationFrame(layout);
@@ -711,88 +1207,107 @@ const __marginMain = () => {
     return sp;
   }
 
+  const curve = (x1, y1, x2, y2, color) => {
+    const dx = Math.max(16, Math.abs(x2 - x1) / 2) * (x2 >= x1 ? 1 : -1);
+    return `<path d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}" stroke="${color}"/><circle cx="${x1}" cy="${y1}" r="3" fill="${color}"/>`;
+  };
+
   function layout() {
     raf = 0;
     mount();
     root.classList.toggle("dark", site.isDark());
-    const count = store.notes.length;
-    pill.style.display = convKey ? "flex" : "none";
-    const found = site.assistantMessages().length;
-    pill.dataset.debug = !hidden && !count && !found ? "1" : "";
-    const upd = update ? ` · <span class="upd" title="Margin ${esc(update.latest)} is out">update ↗</span>` : "";
-    pill.innerHTML = (hidden ? `✎ Margin <b>off</b>` : pill.dataset.debug ? `✎ Margin · can't find ${site.label}'s answers · <b>click to copy debug info</b>` : `✎ Margin${count ? ` · <b>${count}</b> note${count > 1 ? "s" : ""}` : " · <b>double-click</b> a line to ask"}`) + upd;
-
-    let wiresSvg = "";
-    const items = [];
-    for (const note of store.notes) {
-      const rec = live.get(note.id);
-      if (!rec) continue;
-      const el = !hidden && findAnchor(note);
-      if (!el) {
-        rec.card.style.display = "none";
-        rec.pin.style.display = "none";
-        continue;
-      }
-      items.push({ note, rec, el });
-    }
-    if (composer) {
-      if (!composer.lineEl.isConnected) closeComposer();
-      else items.push({ composer: true, rec: { card: composer.card }, el: composer.lineEl, note: { color: composer.accent } });
-    }
+    updateBarChrome();
 
     const firstMsg = site.assistantMessages()[0];
     const vp = firstMsg ? scrollViewport(firstMsg) : { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
-    clip.style.clipPath = `inset(${Math.max(0, vp.top)}px 0 ${Math.max(0, innerHeight - vp.bottom)}px 0)`;
+    const vpTop = Math.max(0, vp.top);
+    const vpBottom = Math.min(innerHeight, vp.bottom);
+    clip.style.clipPath = `inset(${vpTop}px 0 ${Math.max(0, innerHeight - vpBottom)}px 0)`;
 
-    for (const it of items) {
-      it.r = it.el.getBoundingClientRect();
-      const msg = site.assistantMessages().find((m) => m.contains(it.el)) || it.el;
-      it.mr = msg.getBoundingClientRect();
+    let svg = "";
+    const docked = [];
+    const placed = [];
+    const pins = [];
+    store.notes.forEach((note, i) => {
+      const rec = live.get(note.id);
+      if (!rec) return;
+      const pinText = String(i + 1);
+      if (rec.pin.textContent !== pinText) rec.pin.textContent = pinText;
+      const el = !hidden && findAnchor(note);
+      if (hidden || (!el && note.mode !== "pin")) {
+        show(rec.card, false);
+        show(rec.pin, false);
+        return;
+      }
+      const it = { note, rec, el };
+      if (el) {
+        it.r = el.getBoundingClientRect();
+        it.mr = msgOf(el).getBoundingClientRect();
+        it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
+        // a coloured tick in front of each line that has a note
+        if (it.onScreen) svg += `<rect x="${it.mr.left - 12}" y="${it.r.top}" width="3" height="${it.r.height}" rx="1.5" fill="${note.color}" opacity=".55"/>`;
+      }
+      if (note.state === "min") {
+        show(rec.card, false);
+        if (el) pins.push(it);
+        else show(rec.pin, false);
+      } else if (note.mode === "dock") docked.push(it);
+      else placed.push(it);
+    });
+    if (composer) {
+      if (!composer.lineEl.isConnected || hidden) closeComposer();
+      else {
+        const el = composer.lineEl;
+        const r = el.getBoundingClientRect();
+        docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: msgOf(el).getBoundingClientRect(), note: { color: composer.accent, state: "open" } });
+      }
     }
-    items.sort((a, b) => a.r.top - b.r.top);
+    docked.sort((a, b) => a.r.top - b.r.top);
 
-    // Wide window: notes float in the right margin with a wire back to their line.
-    // Narrow window (most laptops): open notes sit inline, right under their line,
-    // and the answer makes room for them like a note written into the notebook.
-    const first = items[0];
-    const wide = first ? Math.min(vp.right, innerWidth) - (first.mr.right + 28) - 16 >= 260 : true;
+    // Wide window: the margin to the right of the answers has room for notes.
+    const ref = docked[0] || placed.find((p) => p.mr) || pins[0];
+    const refRight = ref ? ref.mr.right : firstMsg ? firstMsg.getBoundingClientRect().right : innerWidth / 2;
+    const gutterX = refRight + 28;
+    const gutterW = Math.min(vp.right, innerWidth) - gutterX - 16;
+    const wide = gutterW >= 260;
+
     const groups = new Map(); // anchor -> items, for inline mode
     let lastBottom = -Infinity;
-    for (const it of items) {
+    for (const it of docked) {
       const { r, mr, rec, note } = it;
       const card = rec.card;
-      const open = it.composer || !note.collapsed;
+      const dragging = drag && drag.rec === rec;
       if (wide) {
-        const gutterX = mr.right + 28;
-        const w = Math.min(380, Math.min(vp.right, innerWidth) - gutterX - 16);
-        card.style.display = "block";
-        card.style.width = `${w}px`;
-        card.style.left = `${gutterX}px`;
-        const hgt = card.offsetHeight || 80;
+        show(rec.pin || card, rec.pin ? false : true);
+        const base = note.expanded ? 560 : 380;
+        const w = Math.max(220, Math.min(note.w || base, gutterW));
+        const hgt = heightOf(card);
         let top = Math.max(r.top - 6, lastBottom + 10);
-        if (it.composer) top = Math.min(top, vp.bottom - hgt - 12);
-        card.style.top = `${top}px`;
+        if (it.composer) top = Math.min(top, vpBottom - hgt - 12);
         lastBottom = top + hgt;
-        if (rec.pin) rec.pin.style.display = "none";
-        const x1 = Math.min(mr.right, r.right) + 6;
-        const y1 = r.top + Math.min(r.height, 26) / 2;
-        const x2 = gutterX;
-        const y2 = top + 16;
-        const dx = Math.max(16, (x2 - x1) / 2);
-        wiresSvg += `<path d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}" stroke="${note.color}"/><circle cx="${x1}" cy="${y1}" r="3" fill="${note.color}"/>`;
-      } else {
-        card.style.display = open ? "block" : "none";
-        if (rec.pin) {
-          rec.pin.style.display = "flex";
-          rec.pin.style.left = `${Math.min(mr.right + 8, innerWidth - 26)}px`;
-          rec.pin.style.top = `${r.top + Math.min(r.height, 26) / 2 - 10}px`;
+        const visible = top < vpBottom + 200 && top + hgt > vpTop - 200;
+        show(card, visible || it.composer);
+        if (!visible && !it.composer) continue;
+        if (!dragging) {
+          setS(card, "width", `${Math.round(w)}px`);
+          setS(card, "left", `${Math.round(gutterX)}px`);
+          setS(card, "top", `${Math.round(top)}px`);
         }
+        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 6, r.top + Math.min(r.height, 26) / 2, gutterX, top + 16, note.color);
+      } else {
+        // narrow: open notes sit in a gap under their line; folded ones are a numbered pin
+        const open = it.composer || note.state === "open";
+        if (rec.pin) {
+          show(rec.pin, true, "flex");
+          setS(rec.pin, "left", `${Math.round(Math.min(mr.right + 8, innerWidth - 26))}px`);
+          setS(rec.pin, "top", `${Math.round(r.top + Math.min(r.height, 26) / 2 - 10)}px`);
+        }
+        show(card, open);
         if (open) {
           if (!groups.has(it.el)) groups.set(it.el, []);
           groups.get(it.el).push(it);
         }
       }
-      wiresSvg += `<rect x="${mr.left - 12}" y="${r.top}" width="3" height="${r.height}" rx="1.5" fill="${note.color}" opacity=".55"/>`;
     }
     // inline mode: one spacer under each line that has open notes
     const used = new Set();
@@ -802,18 +1317,21 @@ const __marginMain = () => {
       const mr = its[0].mr;
       const w = Math.min(mr.width, 620);
       let total = 0;
-      const heights = its.map((it) => {
-        it.rec.card.style.width = `${w - 20}px`;
-        return it.rec.card.offsetHeight || 80;
+      const hs = its.map((it) => {
+        setS(it.rec.card, "width", `${Math.round(w - 20)}px`);
+        return heightOf(it.rec.card);
       });
-      const want = `${heights.reduce((a, b) => a + b + 10, 0) + 6}px`;
+      const want = `${hs.reduce((a, b) => a + b + 10, 0) + 6}px`;
       if (sp.style.height !== want) sp.style.height = want;
       const sr = sp.getBoundingClientRect();
       its.forEach((it, i) => {
-        it.rec.card.style.left = `${mr.left + 20}px`;
-        it.rec.card.style.top = `${sr.top + 6 + total}px`;
-        total += heights[i] + 10;
-        wiresSvg += `<path d="M${mr.left + 8},${it.r.bottom - 2} L${mr.left + 8},${sr.top + 6 + total - heights[i] - 10 + 16} L${mr.left + 20},${sr.top + 6 + total - heights[i] - 10 + 16}" stroke="${it.note.color}"/>`;
+        const top = sr.top + 6 + total;
+        if (!(drag && drag.rec === it.rec)) {
+          setS(it.rec.card, "left", `${Math.round(mr.left + 20)}px`);
+          setS(it.rec.card, "top", `${Math.round(top)}px`);
+        }
+        total += hs[i] + 10;
+        svg += `<path d="M${mr.left + 8},${it.r.bottom - 2} L${mr.left + 8},${top + 16} L${mr.left + 20},${top + 16}" stroke="${it.note.color}"/>`;
       });
     }
     for (const [el, sp] of spacers) {
@@ -822,7 +1340,64 @@ const __marginMain = () => {
         spacers.delete(el);
       }
     }
-    wires.innerHTML = wiresSvg;
+
+    // notes you placed yourself
+    for (const it of placed) {
+      const { note, rec, r, mr } = it;
+      const card = rec.card;
+      show(rec.pin, false);
+      show(card, true);
+      const busyHere = drag && drag.rec === rec;
+      const w = Math.min(note.w || (note.expanded ? 560 : 340), innerWidth - 16);
+      let x;
+      let y;
+      if (note.mode === "pin") {
+        x = note.scr.x;
+        y = Math.max(vpTop + 4, Math.min(note.scr.y, vpBottom - 40));
+      } else {
+        x = mr.left + note.off.dx;
+        y = r.top + note.off.dy;
+      }
+      x = Math.max(4 - w + 80, Math.min(x, innerWidth - 80));
+      if (!busyHere) {
+        setS(card, "width", `${Math.round(w)}px`);
+        setS(card, "left", `${Math.round(x)}px`);
+        setS(card, "top", `${Math.round(y)}px`);
+      }
+      if (!card.style.zIndex) card.style.zIndex = note.mode === "pin" ? "3" : "2";
+      if (it.el && it.onScreen) {
+        const cr = busyHere ? card.getBoundingClientRect() : { left: x, right: x + w, top: y };
+        const y1 = r.top + Math.min(r.height, 26) / 2;
+        const lineMid = (r.left + Math.min(mr.right, r.right)) / 2;
+        if (cr.left >= lineMid) svg += curve(Math.min(mr.right, r.right) + 6, y1, cr.left, cr.top + 16, note.color);
+        else if (cr.right <= lineMid) svg += curve(mr.left - 6, y1, cr.right, cr.top + 16, note.color);
+      }
+    }
+
+    // minimized notes: just a numbered pin at their line
+    for (const it of pins) {
+      const { rec, r, mr } = it;
+      show(rec.pin, it.onScreen, "flex");
+      if (!it.onScreen) continue;
+      setS(rec.pin, "left", `${Math.round(Math.min(mr.right + 8, innerWidth - 26))}px`);
+      setS(rec.pin, "top", `${Math.round(r.top + Math.min(r.height, 26) / 2 - 10)}px`);
+      rec.pin.classList.add("min");
+    }
+    for (const note of store.notes) {
+      const rec = live.get(note.id);
+      if (rec && note.state !== "min") rec.pin.classList.remove("min");
+    }
+    if (wide) for (const it of docked) if (it.rec.pin) show(it.rec.pin, false);
+    for (const it of placed) show(it.rec.pin, false);
+
+    if (flashEl && flashEl._el && flashEl._el.isConnected) {
+      const r = flashEl._el.getBoundingClientRect();
+      Object.assign(flashEl.style, { left: `${r.left - 8}px`, top: `${r.top - 3}px`, width: `${r.width + 16}px`, height: `${r.height + 6}px` });
+    }
+    if (wires._svg !== svg) {
+      wires._svg = svg;
+      wires.innerHTML = svg;
+    }
   }
 
   // keep everything glued to the page while it scrolls, resizes or re-renders
@@ -853,6 +1428,7 @@ const __marginMain = () => {
     hidden = v;
     if (hidden) {
       closeComposer();
+      closePalette();
       selChip.style.display = "none";
       hoverMark.classList.remove("on");
       hoverLine = null;
@@ -864,6 +1440,11 @@ const __marginMain = () => {
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area === "local" && ch.enabled) setHidden(!readEnabled(ch.enabled.newValue));
   });
+  const setEnabled = (on) =>
+    chrome.storage.local
+      .get("enabled")
+      .then(({ enabled }) => chrome.storage.local.set({ enabled: { claude: true, chatgpt: true, ...(enabled || {}), [site.name]: on } }))
+      .catch(() => setHidden(!on));
   let update = null;
   chrome.runtime
     .sendMessage({ type: "margin-status" })
@@ -875,27 +1456,41 @@ const __marginMain = () => {
     })
     .catch(() => {});
 
-  pill.addEventListener("click", (e) => {
-    if (e.target.closest && e.target.closest(".upd")) {
-      window.open(update.updateUrl, "_blank", "noopener");
-      return;
+  // The bar says the one thing worth saying: off, can't find answers, or an update.
+  let noticeKey = "";
+  function updateBarChrome() {
+    if (!bar) return;
+    bar.setVisible(!!convKey);
+    const found = site.assistantMessages().length;
+    let notice = null;
+    if (hidden) notice = { text: `Margin is off on ${site.label}`, action: { label: "Turn on", run: () => setEnabled(true) } };
+    else if (!store.notes.length && !found && convKey)
+      notice = {
+        text: `Can't find ${site.label}'s answers on this page`,
+        action: {
+          label: "Copy debug info",
+          run: () =>
+            navigator.clipboard.writeText(debugReport()).then(
+              () => toast("Debug info copied (page structure only, no chat text). Paste it into a GitHub issue."),
+              () => toast("Couldn't copy. Try again.")
+            ),
+        },
+      };
+    else if (update) notice = { text: `Margin ${update.latest} is out`, badge: true, action: { label: "Get it ↗", run: () => window.open(update.updateUrl, "_blank", "noopener") } };
+    const key = notice ? `${notice.text}|${notice.action && notice.action.label}` : "";
+    if (key !== noticeKey) {
+      noticeKey = key;
+      bar.setNotice(notice);
     }
-    if (pill.dataset.debug) {
-      navigator.clipboard.writeText(debugReport()).then(
-        () => toast("Debug info copied (page structure only, no chat text). Paste it to whoever is helping you."),
-        () => toast("Couldn't copy. Try clicking again.")
-      );
-      return;
-    }
-    chrome.storage.local
-      .get("enabled")
-      .then(({ enabled }) => chrome.storage.local.set({ enabled: { claude: true, chatgpt: true, ...(enabled || {}), [site.name]: hidden } }))
-      .catch(() => setHidden(!hidden));
-  });
+  }
+
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.key === "Escape" && composer) closeComposer();
+      if (e.key === "Escape") {
+        if (palette) closePalette();
+        else if (composer) closeComposer();
+      }
       // Alt+Q: ask about the selected text, or the line under the mouse
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyQ" && convKey && !hidden) {
         const sel = getSelection();
@@ -918,29 +1513,37 @@ const __marginMain = () => {
     true
   );
 
-  // ---------- follow claude.ai's client-side navigation ----------
+  // ---------- follow the site's client-side navigation ----------
   async function onRoute() {
     const k = site.convKey();
     if (k === convKey) return;
+    if (saveTimer) save(); // finish saving the chat you're leaving
     convKey = k;
     closeComposer();
-    for (const rec of live.values()) {
-      rec.card.remove();
-      rec.pin && rec.pin.remove();
-    }
-    live.clear();
+    closePalette();
+    for (const id of [...live.keys()]) destroyRec(id);
     anchorCache.clear();
+    anchorMiss.clear();
     spacers.forEach((sp) => sp.remove());
     spacers.clear();
     store = { sideConvId: null, notes: [] };
+    focusedId = null;
     if (k) {
       const loaded = await load(k);
       if (site.convKey() !== k) return;
       store = loaded;
       store.notes.forEach((n) => renderNote(n));
     }
+    if (bar) bar.update();
     schedule();
   }
+  // Another tab of the same chat changed its notes: pick them up when you come back.
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local" || !convKey || !ch[storageKey(convKey)] || document.hasFocus() || saveTimer) return;
+    if (store.notes.some((n) => n.busy)) return;
+    convKey = null; // forces a reload of this chat's notes
+    onRoute();
+  });
   setInterval(() => {
     onRoute();
     schedule();

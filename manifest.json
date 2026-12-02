@@ -24,6 +24,7 @@
         "src/ui-css.js",
         "src/helper.js",
         "src/claude-api.js",
+        "src/notes-bar.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
@@ -36,6 +37,7 @@
         "vendor/katex/katex.min.js",
         "src/ui-css.js",
         "src/helper.js",
+        "src/notes-bar.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
