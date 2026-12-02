@@ -177,6 +177,7 @@ const __marginMain = () => {
 
   // ---------- markdown + math rendering for notes ----------
   function renderMd(src) {
+    src = String(src || "").replace(/\u0000/g, ""); // used as a marker below
     const stash = [];
     const keep = (html) => `\u0000${stash.push(html) - 1}\u0000`;
     const tex = (t, display) => {
@@ -244,6 +245,7 @@ const __marginMain = () => {
     if (!n.state) n.state = n.collapsed ? "folded" : "open";
     if (!["open", "folded", "min"].includes(n.state)) n.state = "open";
     if (!["dock", "free", "pin"].includes(n.mode)) n.mode = "dock";
+    if (!COLORS.includes(n.color)) n.color = COLORS[0];
     if (n.mode === "free" && !n.off) n.mode = "dock";
     if (n.mode === "pin" && !n.scr) n.mode = "dock";
     delete n.collapsed;
@@ -519,7 +521,7 @@ const __marginMain = () => {
   window.addEventListener(
     "dblclick",
     (e) => {
-      if (retired || !convKey || hidden || e.composedPath().includes(host)) return;
+      if (retired || !convKey || hidden || e.detail > 2 || e.composedPath().includes(host)) return;
       clearTimeout(lineClickTimer);
       const hit = hitAt(e);
       if (!hit) return;
@@ -660,13 +662,19 @@ const __marginMain = () => {
   function askInMainChat(quote, question) {
     const box = site.composer();
     if (!box) return toast("Couldn't find the chat box.");
-    const text = `> ${quote}\n\n${question || ""}`;
+    const typed = norm(box.tagName === "TEXTAREA" ? box.value : box.textContent);
+    const text = `${typed ? "\n\n" : ""}> ${quote}\n\n${question || ""}`; // added after anything you'd already typed
     box.focus();
     if (box.tagName === "TEXTAREA") {
-      box.value = text;
+      box.value += text;
       box.dispatchEvent(new Event("input", { bubbles: true }));
     } else {
-      document.execCommand("selectAll", false);
+      const r = document.createRange();
+      r.selectNodeContents(box);
+      r.collapse(false);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
       document.execCommand("insertText", false, text);
     }
   }
@@ -1111,10 +1119,10 @@ const __marginMain = () => {
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot" data-act="color" title="Colour"></button>
         <div class="title" data-act="fold"><b>${esc(note.turns[0].q)}</b></div>
-        ${note.mode !== "dock" ? '<button class="hb" data-act="dock" title="Put it back next to its line">↺</button>' : ""}
+        ${note.mode !== "dock" ? '<button class="hb" data-act="dock" title="Back beside its line">↺</button>' : ""}
         <button class="hb" data-act="expand" title="${note.expanded ? "Make it smaller" : "Make it bigger"}">${note.expanded ? "⤡" : "⤢"}</button>
         <button class="hb${note.mode === "pin" ? " on" : ""}" data-act="pin" title="${note.mode === "pin" ? "Unpin (it goes back to scrolling with the answer)" : "Pin to the screen: it stays put while you scroll"}">📌</button>
-        <button class="hb" data-act="min" title="Minimize to the notes bar">–</button>
+        <button class="hb" data-act="min" title="Hide (it stays in your notes list, bottom right)">–</button>
         <button class="hb" data-act="del" title="Delete this note">✕</button>
       </div>
       <div class="body">
@@ -1221,7 +1229,7 @@ const __marginMain = () => {
         return dock(note);
       case "min":
         note.state = "min";
-        toast("Minimized. It's in the notes bar at the bottom.", 2500);
+        toast("Hidden. It's in ✎ Margin, bottom right.", 2500);
         break;
       case "del":
         return removeNote(note);
@@ -1825,7 +1833,7 @@ const __marginMain = () => {
       const data = [...n.attributes].filter((a) => a.name.startsWith("data-") || a.name === "role").map((a) => `[${a.name}=${a.value.slice(0, 24)}]`).join("");
       return `${n.tagName.toLowerCase()}${cls ? "." + cls : ""}${data}`;
     };
-    const lines = [`Margin ${chrome.runtime.getManifest().version} debug · ${navigator.userAgent.split(") ").pop()}`, `path: ${location.pathname.replace(/[0-9a-f-]{36}/, "<id>")}`];
+    const lines = [`Margin ${chrome.runtime.getManifest().version} debug · ${navigator.userAgent.split(") ").pop()}`, `path: ${location.pathname.replace(/[0-9a-f-]{36}/g, "<id>").replace(/g-p-[^/]+/g, "g-p-<project>").replace(/session_\w+/g, "session_<id>")}`];
     for (const sel of [site.KNOWN, site.USER, LINE_SEL]) lines.push(`count ${sel.slice(0, 40)}…: ${document.querySelectorAll(sel).length}`);
     const blocks = [...document.body.querySelectorAll("p, li")].filter((e) => !host.contains(e)).slice(0, 6);
     for (const b of blocks) {

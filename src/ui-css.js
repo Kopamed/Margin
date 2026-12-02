@@ -64,12 +64,12 @@ svg.wires circle { opacity: .9; }
 .title .dots { color: var(--muted); }
 .hb {
   flex: none; border: 0; background: none; color: var(--muted); width: 22px; height: 22px; border-radius: 6px; cursor: pointer;
-  font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: .72;
+  font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: .85;
 }
 .card:hover .hb, .hb:focus-visible { opacity: 1; }
 .hb:hover { background: var(--chip); color: var(--ink); }
 .hb.on { opacity: 1; background: var(--chip); }
-.hb[data-act="pin"] { font-size: 11px; filter: grayscale(1); }
+.hb[data-act="pin"] { font-size: 11px; filter: grayscale(.6); }
 .hb[data-act="pin"].on { filter: none; }
 .quote {
   padding: 8px 12px 6px; font-size: 12px; color: var(--muted); border-bottom: 1px dashed var(--line);
@@ -121,7 +121,7 @@ svg.wires circle { opacity: .9; }
 }
 .foot input:focus, .compose textarea:focus { border-color: var(--focus); }
 .icon {
-  border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px;
+  text-decoration: none; border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px;
 }
 .keep { white-space: nowrap; font-size: 12px; }
 .keep.on { color: var(--accent); font-weight: 600; }
@@ -170,7 +170,7 @@ svg.wires circle { opacity: .9; }
 .welcome p { margin: 6px 0 10px; color: var(--ink); line-height: 1.5; }
 .welcome .row { gap: 10px; }
 .toast {
-  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); pointer-events: auto;
+  position: absolute; right: 16px; bottom: 60px; pointer-events: auto;
   background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 10px; font-size: 13px; box-shadow: var(--shadow);
   display: flex; gap: 12px; align-items: center; z-index: 2147483001; max-width: calc(100vw - 32px);
 }

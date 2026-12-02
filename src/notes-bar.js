@@ -61,6 +61,8 @@
 .mb-head { display: flex; align-items: center; gap: 8px; padding: 11px 8px 8px 14px; }
 .mb-title { font-weight: 650; font-size: 13.5px; white-space: nowrap; }
 .mb-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mb-gear { margin-left: auto; }
+.mb-filters + .mb-gear { margin-left: 0; }
 .mb-filters { display: flex; align-items: center; gap: 0; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
 .mb-fdot { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .mb-fdot::before {
@@ -256,9 +258,9 @@
     head.append(title, count, filters, gearBtn, closeBtn);
 
     const tools = el("div", "mb-tools");
-    const tidyBtn = button("mb-tool", "Tidy up", "Line every bubble up neatly beside its line");
-    const foldBtn = button("mb-tool", "Fold all", "Fold every bubble down to its question");
-    const hideBtn = button("mb-tool", "Hide all", "Hide every bubble on the page (they stay listed here)");
+    const tidyBtn = button("mb-tool", "Put all back", "Every note back beside its line, folded except the newest");
+    const foldBtn = button("mb-tool", "Fold all", "Fold every note down to its question");
+    const hideBtn = button("mb-tool", "Hide all", "Hide every note on the page (they stay listed here)");
     const copyBtn = button("mb-tool", "Copy all", "Copy every note as Markdown");
     tools.append(tidyBtn, foldBtn, hideBtn, copyBtn);
 
@@ -349,7 +351,7 @@
 
       const eye = acts.children[0];
       eye.innerHTML = n.hidden ? ICON.eyeOff : ICON.eye;
-      const eyeLabel = n.hidden ? "Show bubble" : "Hide bubble";
+      const eyeLabel = n.hidden ? "Show note" : "Hide note";
       eye.title = eyeLabel;
       eye.setAttribute("aria-label", eyeLabel);
     }
@@ -365,7 +367,7 @@
         const b = button("mb-fdot" + (c === filter ? " mb-on" : ""));
         b.style.setProperty("--mb-c", c);
         b.dataset.color = c;
-        const lbl = c === filter ? "Show all colours" : "Show only this colour";
+        const lbl = c === filter ? "Show all colours again" : "Show only notes in this colour";
         b.title = lbl;
         b.setAttribute("aria-label", lbl);
         b.setAttribute("aria-pressed", c === filter ? "true" : "false");
@@ -450,6 +452,7 @@
       const none = !notes.length;
       empty.hidden = !none;
       for (const b of [tidyBtn, foldBtn, hideBtn, copyBtn]) b.disabled = none;
+      tools.hidden = none; // nothing to tidy, fold or copy yet
 
       if (focusedId !== lastFocusedId) {
         lastFocusedId = focusedId;
@@ -482,7 +485,7 @@
 
     function renderHiddenBtn() {
       hideBtn.textContent = allHidden ? "Show all" : "Hide all";
-      hideBtn.title = allHidden ? "Show every bubble on the page again" : "Hide every bubble on the page (they stay listed here)";
+      hideBtn.title = allHidden ? "Show every note on the page again" : "Hide every note on the page (they stay listed here)";
     }
 
     // ---- open / close ----

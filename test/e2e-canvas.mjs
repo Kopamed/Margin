@@ -520,7 +520,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   }
   await shot("flow-tray");
   // Tidy
-  await S(".mb-tool", { hasText: "Tidy up" }).click();
+  await S(".mb-tool", { hasText: "Put all back" }).click();
   await wait(500);
   const s = await stored();
   const newest = s.notes.reduce((a, b) => ((b.createdAt || 0) >= (a.createdAt || 0) ? b : a));

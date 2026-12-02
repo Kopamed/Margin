@@ -37,6 +37,12 @@ chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
   if (s.updateAvailable) {
     const u = $("upd");
     u.style.display = "block";
-    u.innerHTML = `<a href="${s.updateUrl}" target="_blank">${s.latest} is out. Get it →</a><small>Unzip over your Margin folder, then click ↻ on Margin in the extensions page.</small>`;
+    const a = document.createElement("a");
+    a.href = /^https:\/\/github\.com\//.test(s.updateUrl || "") ? s.updateUrl : "https://github.com/fakitson/margin/releases";
+    a.target = "_blank";
+    a.textContent = `${s.latest} is out. Get it →`;
+    const small = document.createElement("small");
+    small.textContent = "Unzip over your Margin folder, then click ↻ on Margin in the extensions page.";
+    u.replaceChildren(a, small);
   }
 });
