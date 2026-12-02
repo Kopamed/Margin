@@ -1707,7 +1707,7 @@ const __marginMain = () => {
         it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
         // a coloured tick in front of each line that has a note
         // the line itself is softly tinted in the note's colour (stronger for the note you're on)
-        if (it.onScreen)
+        if (it.onScreen && note.state !== "min")
           svg += `<rect x="${it.r.left - 6}" y="${it.r.top - 2}" width="${it.r.width + 12}" height="${it.r.height + 4}" rx="6" fill="${colorOf(note)}" opacity="${note.id === focusedId ? 0.24 : 0.15}"/><rect x="${it.mr.left - 12}" y="${it.r.top}" width="4" height="${it.r.height}" rx="2" fill="${colorOf(note)}" opacity=".75"/>`;
       }
       if (note.state === "min") {
@@ -1733,7 +1733,7 @@ const __marginMain = () => {
     const refRight = ref ? ref.mr.right : firstMsg ? colOf(firstMsg).getBoundingClientRect().right : innerWidth / 2;
     const gutterX = refRight + 28;
     const gutterW = Math.min(vp.right, innerWidth) - gutterX - 16;
-    const wide = gutterW >= 260;
+    const wide = gutterW >= 240;
 
     const groups = new Map(); // anchor -> items, for inline mode
     let lastBottom = -Infinity;
@@ -1743,6 +1743,7 @@ const __marginMain = () => {
       const dragging = drag && drag.rec === rec;
       if (wide) {
         show(rec.pin || card, rec.pin ? false : true);
+        card.classList.remove("inline");
         const base = note.expanded ? 560 : 380;
         const w = Math.max(220, Math.min(note.w || base, gutterW));
         const hgt = heightOf(card);
@@ -1762,6 +1763,7 @@ const __marginMain = () => {
         // narrow: notes sit in a gap under their line (a folded one keeps its title bar there)
         if (rec.pin) show(rec.pin, false);
         show(card, true);
+        card.classList.add("inline"); // right under its line: no need to repeat the line in the note
         if (!groups.has(it.el)) groups.set(it.el, []);
         groups.get(it.el).push(it);
       }
@@ -1811,6 +1813,7 @@ const __marginMain = () => {
       const card = rec.card;
       show(rec.pin, false);
       show(card, true);
+      card.classList.remove("inline");
       const busyHere = drag && drag.rec === rec;
       const w = Math.min(note.w || (note.expanded ? 560 : 340), innerWidth - 16);
       let x;

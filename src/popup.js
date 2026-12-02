@@ -52,3 +52,6 @@ chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
     u.replaceChildren(a, small);
   }
 });
+
+// Mac keyboards call Alt "Option" (⌥)
+if (/Mac/i.test(navigator.platform || navigator.userAgent)) for (const k of document.querySelectorAll("kbd")) if (k.textContent === "Alt") k.textContent = "⌥ Option";

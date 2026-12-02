@@ -69,6 +69,9 @@ svg.wires circle { opacity: .9; }
   font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: .85;
 }
 .card:hover .hb, .hb:focus-visible { opacity: 1; }
+/* fewer buttons at rest: bigger/hide show up when you point at the note */
+.card:not(:hover) .hb[data-act="expand"]:not(:focus-visible), .card:not(:hover) .hb[data-act="min"]:not(:focus-visible) { opacity: 0; }
+.card.inline .quote { display: none; }
 .hb:hover { background: var(--chip); color: var(--ink); }
 .hb.on { opacity: 1; background: var(--chip); }
 .hb[data-act="pin"] { font-size: 11px; filter: grayscale(.6); }
@@ -149,7 +152,7 @@ svg.wires circle { opacity: .9; }
   background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
   box-shadow: var(--shadow);
 }
-.pin.min { opacity: .75; border: 2px dashed var(--paper); }
+.pin.min { background: var(--paper); color: var(--accent); border: 2px solid var(--accent); box-shadow: none; opacity: .9; }
 .pin:hover { transform: scale(1.1); }
 .palette {
   position: absolute; pointer-events: auto; display: grid; grid-template-columns: repeat(4, 22px); gap: 8px; padding: 9px;

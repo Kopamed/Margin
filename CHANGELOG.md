@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.10.1
+
+- **Faster first answer on Claude.** Margin fetches what it needs while you type your question, and sets up the side chat at the same time. On long chats, the wait before your question is sent drops from about a second to a quarter of a second.
+- **Calmer notes.** *Make bigger* and *Hide* only appear when you point at a note. A note right under its line no longer repeats that line.
+- **Hidden notes** show as a small ring at their line, and their line is no longer tinted.
+- **More room in the margin:** slightly narrower windows now get notes beside the answer instead of in between its lines.
+- On a Mac, Settings shows ⌥ Option instead of Alt.
+
 ## v0.10.0
 
 **New**

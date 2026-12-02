@@ -1,6 +1,6 @@
 {
   "name": "margin",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "private": true,
   "description": "Double-click any line of a Claude, ChatGPT or Gemini answer to ask about just that line.",
   "scripts": {
