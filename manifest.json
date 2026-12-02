@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Margin: tap a line, ask Claude",
+  "name": "Margin: tap a line, ask Claude or ChatGPT",
   "short_name": "Margin",
-  "version": "0.1.0",
-  "description": "Tap any line of a Claude answer to ask about just that line. Short answers pin beside it as margin notes. Uses your own claude.ai login.",
+  "version": "0.2.0",
+  "description": "Tap any line of a Claude or ChatGPT answer to ask about just that line. A short answer pops up right beside it. Uses your own login.",
   "icons": {
     "16": "icons/16.png",
     "32": "icons/32.png",
@@ -11,7 +11,8 @@
     "128": "icons/128.png"
   },
   "permissions": [
-    "storage"
+    "storage",
+    "declarativeNetRequest"
   ],
   "content_scripts": [
     {
@@ -28,6 +29,22 @@
         "vendor/katex/katex-fonts.css"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "vendor/katex/katex.min.js",
+        "src/ui-css.js",
+        "src/chatgpt-frame.js",
+        "src/content.js"
+      ],
+      "css": [
+        "vendor/katex/katex-fonts.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ],
   "web_accessible_resources": [
@@ -37,8 +54,21 @@
         "vendor/katex/fonts/*"
       ],
       "matches": [
-        "https://claude.ai/*"
+        "https://claude.ai/*",
+        "https://chatgpt.com/*"
       ]
     }
-  ]
+  ],
+  "host_permissions": [
+    "https://chatgpt.com/*"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "chatgpt_frame",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  }
 }

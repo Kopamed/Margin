@@ -14,6 +14,13 @@ const ext = path.resolve(here, "..");
 const out = path.join(here, "out");
 fs.mkdirSync(out, { recursive: true });
 const record = process.argv.includes("--record");
+// --markup=unknown: no known class names (like a claude.ai redesign); --markup=bare: user messages unmarked too
+const markup = (process.argv.find((a) => a.startsWith("--markup=")) || "=known").split("=")[1];
+const rewrite = (html) => {
+  if (markup === "known") return html;
+  html = html.replaceAll("font-claude-response", "prose-x").replace('<div data-is-streaming="false">', "<div>");
+  return markup === "bare" ? html.replaceAll("data-margin-user", "data-bubble") : html.replaceAll("data-margin-user", 'data-testid="user-message"');
+};
 const CONV = "11111111-2222-4333-8444-555555555555";
 
 const ANSWERS = [
@@ -71,7 +78,7 @@ await ctx.route("https://claude.ai/**", async (route) => {
     return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(answerFor(body.prompt)) });
   }
   if (p.startsWith("/api/")) return route.fulfill({ json: {} });
-  return route.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(here, "mock-claude.html"), "utf8") });
+  return route.fulfill({ contentType: "text/html", body: rewrite(fs.readFileSync(path.join(here, "mock-claude.html"), "utf8")) });
 });
 
 const page = ctx.pages()[0] || (await ctx.newPage());
@@ -94,7 +101,7 @@ const cursor = () =>
   });
 
 await page.goto(`https://claude.ai/chat/${CONV}`);
-await page.waitForSelector(".font-claude-response .katex-display");
+await page.waitForSelector((markup === "known" ? ".font-claude-response" : ".prose-x") + " .katex-display");
 await cursor();
 await page.mouse.move(700, 120);
 await page.waitForTimeout(1200);
@@ -109,7 +116,7 @@ const glide = async (loc, opts = {}) => {
 };
 
 // 1) hover the moment equation, tap "+", ask a question
-const momentEq = page.locator(".font-claude-response .katex-display").first();
+const momentEq = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " .katex-display").first();
 await momentEq.scrollIntoViewIfNeeded();
 await glide(momentEq, { dx: 120 });
 await page.waitForTimeout(500);
@@ -131,7 +138,7 @@ await page.waitForTimeout(600);
 ok(true, "answer streamed into a margin note");
 
 // 2) second note on the boundary-condition line via a quick chip
-const bc = page.locator(".font-claude-response p", { hasText: "no deflection and no slope" });
+const bc = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "no deflection and no slope" });
 await glide(bc, { dx: 200 });
 await page.waitForTimeout(400);
 await glide(S(".tap"));
@@ -161,7 +168,7 @@ ok(completions.length === 3, `3 questions sent through claude.ai (${completions.
 ok(completions[0].includes("00000000") && completions[1].includes("00000000") && !completions[2].includes("00000000"), "each line is its own branch, follow-up continues its branch");
 
 // 4) text selection chip
-const tipP = page.locator(".font-claude-response p", { hasText: "8 times larger" });
+const tipP = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "8 times larger" });
 await tipP.scrollIntoViewIfNeeded();
 await tipP.selectText();
 await page.mouse.up();
@@ -171,9 +178,17 @@ await page.mouse.move(box.x + 10, box.y + 5);
 await page.mouse.up();
 await page.waitForTimeout(300);
 
-// 5) notes survive a reload
+// 5) kept bubbles survive a reload, closed/unkept ones don't
+await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));
+await page.waitForTimeout(300);
+await S('[data-act="keep"]').nth(0).click();
+await bc.evaluate((e) => e.scrollIntoView({ block: "start" }));
+await page.waitForTimeout(300);
+await S('[data-act="keep"]').nth(1).click();
+await page.waitForTimeout(300);
+ok((await S(".keep.on").count()) === 2, "Keep pins a bubble");
 await page.reload();
-await page.waitForSelector(".font-claude-response .katex-display");
+await page.waitForSelector((markup === "known" ? ".font-claude-response" : ".prose-x") + " .katex-display");
 await page.waitForTimeout(1500);
 ok((await S(".card").count()) === 2, "notes are restored after reload");
 

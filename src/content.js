@@ -1,7 +1,7 @@
 // Margin: tap any line of a Claude answer, ask about just that line, and get a
 // short answer pinned next to it as a margin note.
 (() => {
-  if (window.__marginLoaded) return;
+  if (window !== window.top || window.__marginLoaded) return; // hidden helper frames run nothing here
   window.__marginLoaded = true;
 
   const API = window.MarginClaude;
@@ -11,27 +11,69 @@
   const QUICK = ["Why?", "Where does this come from?", "Explain more simply", "Show this step in detail"];
 
   // ---------- claude.ai adapter (the only DOM knowledge about the host site) ----------
+  const IS_GPT = /(^|\.)chatgpt\.com$|(^|\.)openai\.com$/.test(location.hostname);
   const site = {
+    name: IS_GPT ? "chatgpt" : "claude",
+    label: IS_GPT ? "ChatGPT" : "Claude",
     convKey() {
-      const m = location.pathname.match(/\/chat\/([0-9a-f-]{36})/i);
+      const m = location.pathname.match(IS_GPT ? /\/c\/([0-9a-f-]{20,})/i : /\/chat\/([0-9a-f-]{36})/i);
       return m ? m[1] : null;
     },
+    // Known markers for Claude's answers. claude.ai changes its markup often, so
+    // these are only hints: answerOf() falls back to a structural guess.
+    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"]',
+    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"]',
+    SKIP: 'nav, aside, header, footer, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
+    answerOf(el) {
+      if (!el || !(el instanceof Element)) return null;
+      const known = el.closest(this.KNOWN);
+      if (known) {
+        let top = known;
+        while (top.parentElement && top.parentElement.closest(this.KNOWN)) top = top.parentElement.closest(this.KNOWN);
+        return top;
+      }
+      if (el.closest(this.SKIP) || el.closest(this.USER)) return null;
+      // Climb until the next step up would also contain one of your messages or the
+      // chat box. What's left is one answer from Claude.
+      let a = el;
+      for (;;) {
+        const p = a.parentElement;
+        if (!p || p === document.body || p === document.documentElement || p.matches("main")) break;
+        if (p.querySelector(this.USER) || p.querySelector('[contenteditable="true"], textarea, form')) break;
+        a = p;
+      }
+      return a === el ? el.parentElement : a;
+    },
     assistantMessages() {
-      const found = document.querySelectorAll(".font-claude-response, .font-claude-message, [data-margin-assistant]");
-      // keep outermost only
-      return [...found].filter((el) => !el.parentElement || !el.parentElement.closest(".font-claude-response, .font-claude-message, [data-margin-assistant]"));
+      if (this._gen === domGen && this._msgs) return this._msgs;
+      const seen = new Set();
+      const out = [];
+      for (const el of document.body.querySelectorAll(LINE_SEL)) {
+        let inside = false;
+        for (let n = el.parentElement; n && !inside; n = n.parentElement) inside = seen.has(n);
+        if (inside) continue;
+        const a = this.answerOf(el);
+        if (a && !seen.has(a)) {
+          seen.add(a);
+          out.push(a);
+        }
+      }
+      // drop answers nested inside other answers
+      this._msgs = out.filter((a) => !out.some((b) => b !== a && b.contains(a)));
+      this._gen = domGen;
+      return this._msgs;
     },
     userMessages() {
-      return [...document.querySelectorAll('[data-testid="user-message"], .font-user-message, [data-margin-user]')];
+      return [...document.querySelectorAll(this.USER)];
     },
     isStreaming(msg) {
-      return !!msg.closest('[data-is-streaming="true"]');
+      return !!msg.closest('[data-is-streaming="true"]') && !msg.closest('[data-is-streaming="false"]');
     },
     title() {
-      return (document.title || "").replace(/\s*[-–|]\s*Claude\s*$/i, "").trim() || "Chat";
+      return (document.title || "").replace(/\s*[-–|]\s*(Claude|ChatGPT)\s*$/i, "").trim() || "Chat";
     },
     composer() {
-      return document.querySelector('div.ProseMirror[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea');
+      return document.querySelector('#prompt-textarea, div.ProseMirror[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea');
     },
     isDark() {
       const h = document.documentElement;
@@ -140,7 +182,7 @@
   const live = new Map(); // note id -> { card, el, height }
   let composer = null; // { line, msg, quote, card }
 
-  const storageKey = (k) => `margin:claude:${k}`;
+  const storageKey = (k) => `margin:${site.name}:${k}`;
   async function load(k) {
     try {
       const got = await chrome.storage.local.get(storageKey(k));
@@ -153,7 +195,7 @@
     if (!convKey) return;
     const data = {
       sideConvId: store.sideConvId,
-      notes: store.notes.map(({ busy, error, ...n }) => n),
+      notes: store.notes.filter((n) => n.kept).map(({ busy, error, ...n }) => n),
     };
     try {
       chrome.storage.local.set({ [storageKey(convKey)]: data });
@@ -232,8 +274,8 @@
   let hideTimer = null;
   function lineAt(target) {
     if (!(target instanceof Element) || host.contains(target)) return null;
-    const msg = target.closest(".font-claude-response, .font-claude-message, [data-margin-assistant]");
-    if (!msg || site.isStreaming(msg)) return null;
+    const msg = site.assistantMessages().find((m) => m.contains(target));
+    if (!msg) return null;
     let el = target.closest(LINE_SEL);
     if (!el || !msg.contains(el)) return null;
     const atomic = el.parentElement && el.parentElement.closest(ATOMIC_SEL);
@@ -260,17 +302,24 @@
       hoverLine = null;
     }, 350);
   }
-  document.addEventListener(
+  window.addEventListener(
     "mousemove",
     (e) => {
       if (!convKey || hidden) return;
       const path = e.composedPath();
       if (path.includes(tap)) return clearTimeout(hideTimer);
-      const hit = lineAt(e.target);
+      let hit = lineAt(e.target);
+      if (!hit) {
+        // something transparent may sit on top of the text; look underneath it
+        for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+          if (el === host || el === document.body || el === document.documentElement) continue;
+          if ((hit = lineAt(el))) break;
+        }
+      }
       if (hit) showTap(hit);
       else if (hoverLine) hideTapSoon();
     },
-    { passive: true }
+    { passive: true, capture: true }
   );
   tap.addEventListener("mousedown", (e) => e.preventDefault());
   tap.addEventListener("click", () => {
@@ -402,7 +451,7 @@
     };
     anchorCache.set(note.id, at.lineEl);
     store.notes.push(note);
-    const prompt = [
+    const prompt = (note.firstPrompt = [
       "I'm studying an answer you gave me and have a question about ONE specific part of it.",
       ctx.question && `<my_original_question>\n${ctx.question}\n</my_original_question>`,
       `<your_answer>\n${ctx.answer}\n</your_answer>`,
@@ -411,14 +460,19 @@
       "Reply like a note in the margin: short and direct, at most about 120 words unless I ask for more, focused only on that part. Use $...$ for math. No preamble and no recap of the whole answer.",
     ]
       .filter(Boolean)
-      .join("\n\n");
+      .join("\n\n"));
     await runTurn(note, prompt, null);
   }
 
   async function followUp(note, question) {
     note.turns.push({ q: question, a: "" });
     note.collapsed = false;
-    const prompt = `${question}\n\n(Still about the same part. Keep it short.)`;
+    let prompt = `${question}\n\n(Still about the same part. Keep it short.)`;
+    if (IS_GPT && !window.MarginChatGPT.hasThread(note.id)) {
+      // the hidden chat for this bubble is gone (page reloaded): replay the context
+      const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
+      prompt = `${note.firstPrompt || ""}\n\n${past}\n\nNow: ${prompt}`;
+    }
     await runTurn(note, prompt, note.lastUuid);
   }
 
@@ -428,18 +482,19 @@
     note.error = null;
     renderNote(note);
     try {
-      const convId = await ensureSideConversation();
-      const res = await API.send({
-        convId,
-        prompt,
-        parentUuid,
-        onText: (t) => {
-          turn.a = t;
-          renderNote(note, true);
-        },
-      });
-      turn.a = res.text || turn.a;
-      note.lastUuid = res.assistantUuid || note.lastUuid;
+      const onText = (t) => {
+        turn.a = t;
+        renderNote(note, true);
+      };
+      if (IS_GPT) {
+        const res = await window.MarginChatGPT.send({ key: note.id, prompt, onText });
+        turn.a = res.text || turn.a;
+      } else {
+        const convId = await ensureSideConversation();
+        const res = await API.send({ convId, prompt, parentUuid, onText });
+        turn.a = res.text || turn.a;
+        note.lastUuid = res.assistantUuid || note.lastUuid;
+      }
     } catch (e) {
       note.error = explain(e);
       if (e.status === 404 && store.sideConvId) {
@@ -453,6 +508,7 @@
   }
 
   function explain(e) {
+    if (IS_GPT) return `${e.message || "ChatGPT didn't answer."} You can also ask in the main chat.`;
     if (e.status === 401 || e.status === 403) return "You don't seem to be logged in to claude.ai in this tab.";
     if (e.status === 429) return "You've hit your Claude usage limit for now. Try again later, or ask in the main chat.";
     if (e.status >= 500) return "claude.ai had a hiccup. Try again in a moment.";
@@ -493,23 +549,23 @@
       schedule();
       return;
     }
-    const link = store.sideConvId ? `<a class="icon" href="/chat/${store.sideConvId}" target="_blank" title="Open the side chat on claude.ai">↗</a>` : "";
+    const link = !IS_GPT && store.sideConvId ? `<a class="icon" href="/chat/${store.sideConvId}" target="_blank" title="Open the side chat on claude.ai">↗</a>` : "";
     card.innerHTML = `
       <div class="quote" title="Click to fold or unfold"><b>${esc(note.turns[0].q)}</b> · ${quoteHtml(note.quote)}</div>
       <div class="body">${body}${note.error ? `<div class="err">${esc(note.error)} <button class="link" data-act="main">Ask in main chat</button></div>` : ""}</div>
       <div class="foot">
         <input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/>
         ${link}
-        <button class="icon" data-act="fold" title="Fold">▾</button>
-        <button class="icon" data-act="del" title="Delete note">✕</button>
+        <button class="icon keep${note.kept ? " on" : ""}" data-act="keep" title="${note.kept ? "Kept: stays here next time you open this chat" : "Keep this bubble on the page"}">${note.kept ? "📌 Kept" : "📌 Keep"}</button>
+        <button class="icon" data-act="del" title="Close">✕</button>
       </div>`;
     card.querySelector(".quote").onclick = () => {
       note.collapsed = !note.collapsed;
       renderNote(note);
       save();
     };
-    card.querySelector('[data-act="fold"]').onclick = () => {
-      note.collapsed = true;
+    card.querySelector('[data-act="keep"]').onclick = () => {
+      note.kept = !note.kept;
       renderNote(note);
       save();
     };
@@ -518,6 +574,7 @@
       rec.card.remove();
       rec.pin.remove();
       live.delete(note.id);
+      if (IS_GPT) window.MarginChatGPT.drop(note.id);
       save();
       store.notes.forEach((n) => renderNote(n));
       schedule();
@@ -564,7 +621,9 @@
     root.classList.toggle("dark", site.isDark());
     const count = store.notes.length;
     pill.style.display = convKey ? "flex" : "none";
-    pill.innerHTML = hidden ? `✎ Margin <b>off</b>` : `✎ Margin${count ? ` · <b>${count}</b> note${count > 1 ? "s" : ""}` : " · hover a line, tap <b>+</b>"}`;
+    const found = site.assistantMessages().length;
+    pill.dataset.debug = !hidden && !count && !found ? "1" : "";
+    pill.innerHTML = hidden ? `✎ Margin <b>off</b>` : pill.dataset.debug ? `✎ Margin · can't find ${site.label}'s answers · <b>click to copy debug info</b>` : `✎ Margin${count ? ` · <b>${count}</b> note${count > 1 ? "s" : ""}` : " · hover a line, tap <b>+</b>"}`;
 
     let wiresSvg = "";
     const items = [];
@@ -590,7 +649,7 @@
 
     for (const it of items) {
       it.r = it.el.getBoundingClientRect();
-      const msg = it.el.closest(".font-claude-response, .font-claude-message, [data-margin-assistant]") || it.el;
+      const msg = site.assistantMessages().find((m) => m.contains(it.el)) || it.el;
       it.mr = msg.getBoundingClientRect();
     }
     items.sort((a, b) => a.r.top - b.r.top);
@@ -676,7 +735,30 @@
     domGen++;
     schedule();
   }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  function debugReport() {
+    const desc = (n) => {
+      const cls = [...n.classList].slice(0, 5).join(".");
+      const data = [...n.attributes].filter((a) => a.name.startsWith("data-") || a.name === "role").map((a) => `[${a.name}=${a.value.slice(0, 24)}]`).join("");
+      return `${n.tagName.toLowerCase()}${cls ? "." + cls : ""}${data}`;
+    };
+    const lines = [`Margin ${chrome.runtime.getManifest().version} debug · ${navigator.userAgent.split(") ").pop()}`, `path: ${location.pathname.replace(/[0-9a-f-]{36}/, "<id>")}`];
+    for (const sel of [site.KNOWN, site.USER, LINE_SEL]) lines.push(`count ${sel.slice(0, 40)}…: ${document.querySelectorAll(sel).length}`);
+    const blocks = [...document.body.querySelectorAll("p, li")].filter((e) => !host.contains(e)).slice(0, 6);
+    for (const b of blocks) {
+      const chain = [];
+      for (let n = b; n && n !== document.body; n = n.parentElement) chain.push(desc(n));
+      lines.push("", `answerOf: ${site.answerOf(b) ? desc(site.answerOf(b)) : "null"}`, ...chain.map((c, i) => "  ".repeat(Math.min(i, 12)) + c));
+    }
+    return lines.join("\n"); // structure only, never the text of your chats
+  }
   pill.addEventListener("click", () => {
+    if (pill.dataset.debug) {
+      navigator.clipboard.writeText(debugReport()).then(
+        () => toast("Debug info copied (page structure only, no chat text). Paste it to whoever is helping you."),
+        () => toast("Couldn't copy. Try clicking again.")
+      );
+      return;
+    }
     hidden = !hidden;
     if (hidden) closeComposer();
     schedule();

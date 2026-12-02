@@ -1,0 +1,47 @@
+<!doctype html>
+<html class="light">
+<head><meta charset="utf-8"><title>Fourier series - ChatGPT</title>
+<link rel="stylesheet" href="/__mock/katex.min.css"><script src="/__mock/katex.min.js"></script>
+<style>
+ /* Plain stand-in for a chat page, only used to test Margin offline. */
+ body{margin:0;background:#fff;color:#0d0d0d;font:16px/1.7 system-ui,sans-serif}
+ main{height:100vh;display:flex;flex-direction:column}.thread{flex:1;overflow:auto}.col{max-width:700px;margin:0 auto;padding:24px 24px 140px}
+ [data-message-author-role=user]{background:#f4f4f4;border-radius:18px;padding:8px 16px;margin:0 0 20px auto;width:fit-content}
+ form{padding:12px}#prompt-textarea{max-width:680px;margin:0 auto;border:1px solid #ddd;border-radius:24px;padding:12px 16px;min-height:22px;outline:none}
+</style></head>
+<body><main>
+ <div class="thread"><div class="col" id="col"></div></div>
+ <form onsubmit="return false"><div id="prompt-textarea" contenteditable="true"></div>
+ <div style="text-align:center"><button type="button" data-testid="send-button" id="send">Send</button></div></form>
+</main>
+<script>
+const col = document.getElementById('col');
+const inl = (s) => s.replace(/\$([^$]+)\$/g, (_, t) => katex.renderToString(t, { throwOnError: false }));
+function addMsg(role, html) {
+  const d = document.createElement('div'); d.setAttribute('data-message-author-role', role);
+  if (role === 'assistant') { const m = document.createElement('div'); m.className = 'markdown prose'; m.innerHTML = html; d.appendChild(m); } else d.textContent = html;
+  col.appendChild(d); return d;
+}
+if (location.pathname.startsWith('/c/')) {
+  addMsg('user', 'What is the Fourier series of a square wave?');
+  addMsg('assistant', [
+    '<p>Take the odd square wave $f(x) = 1$ on $(0, \\pi)$ and $-1$ on $(-\\pi, 0)$.</p>',
+    '<p>Because it is odd, every cosine coefficient vanishes: $a_n = 0$.</p>',
+    katex.renderToString('b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)', { displayMode: true }),
+    '<p>So only odd $n$ survive, with $b_n = \\frac{4}{n\\pi}$:</p>',
+    katex.renderToString('f(x) = \\frac{4}{\\pi}\\sum_{k=0}^{\\infty} \\frac{\\sin((2k+1)x)}{2k+1}', { displayMode: true }),
+  ].map(inl).join(''));
+}
+// fake model: answers whatever is typed, streaming, with a stop button meanwhile
+document.getElementById('send').onclick = () => {
+  const box = document.getElementById('prompt-textarea'); const q = box.textContent; box.textContent = '';
+  addMsg('user', q.slice(0, 80));
+  const stop = document.createElement('button'); stop.dataset.testid = 'stop-button'; document.querySelector('form').appendChild(stop);
+  const reply = /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
+    ? '<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$, giving <strong>$b_n = 4/(n\\pi)$</strong>.</p>'
+    : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
+  const msg = addMsg('assistant', ''); const md = msg.firstChild; let i = 0; const full = inl(reply);
+  const t = setInterval(() => { i += 600; md.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { md.innerHTML = full; clearInterval(t); stop.remove(); } }, 80);
+};
+if (!location.pathname.startsWith('/c/') && window === top) history.replaceState(null, '', '/c/abcdef12-3456-7890-abcd-ef1234567890');
+</script></body></html>

@@ -69,6 +69,8 @@ svg.wires circle { opacity: .9; }
 .icon {
   border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px;
 }
+.keep { white-space: nowrap; font-size: 12px; }
+.keep.on { color: var(--accent); font-weight: 600; }
 .icon:hover { background: var(--chip); color: var(--ink); }
 .send {
   border: 0; background: var(--focus); color: #fff; font: inherit; font-weight: 600; font-size: 13px;
