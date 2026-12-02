@@ -70,7 +70,12 @@ await ctx.route("https://claude.ai/**", async (route) => {
   return route.fulfill({ contentType: "text/html", body: mockHtml() });
 });
 
+// a fresh install opens a welcome tab; close it so the test page is the one in front
+const sw0 = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+await new Promise((r) => setTimeout(r, 800));
+for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
+await page.bringToFront();
 const errors = [];
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 page.on("console", (m) => {

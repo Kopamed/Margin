@@ -16,6 +16,8 @@ chrome.storage.local.get("enabled").then(({ enabled }) => {
 // Double-tap shortcut for the notes (Ctrl by default)
 // opened as its own tab (Settings): show it as a centred card
 if (window.innerWidth > 500) document.body.classList.add("page");
+// opened right after installing: say what Margin does and where to start
+if (location.hash === "#welcome") document.body.classList.add("welcome");
 chrome.storage.local.get("hotkey").then(({ hotkey }) => {
   $("hotkey").value = hotkey || "Control";
   $("hotkey").onchange = () => chrome.storage.local.set({ hotkey: $("hotkey").value });
