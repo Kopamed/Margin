@@ -65,7 +65,7 @@ for (const [t, s] of md) {
 // A fresh chat (as in Margin's helper tab) starts empty.
 // So does a project's page, whose composer starts a new chat in that project.
 if (/^\/(new|project\/)/.test(location.pathname)) document.getElementById('col').innerHTML = '';
-else if (!location.pathname.startsWith('/chat/')) history.replaceState(null, '', '/chat/11111111-2222-4333-8444-555555555555');
+else if (!/^\/(chat\/|code\/)/.test(location.pathname)) history.replaceState(null, '', '/chat/11111111-2222-4333-8444-555555555555');
 // fake model for the composer: answers with a short streamed reply
 document.getElementById('send').onclick = () => {
   const box = document.querySelector('.ProseMirror'); const q = box.textContent; box.textContent = '';

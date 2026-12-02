@@ -35,6 +35,7 @@ const GPT_CONV = "abcdef12-3456-7890-abcd-ef1234567890";
 const creates = []; // bodies of POST /chat_conversations
 const sideProject = new Map(); // side chat uuid -> project it was made in
 const pages = []; // every HTML page served, as a full URL
+const apiGets = []; // GET paths of claude.ai's API
 const sse = (text) => {
   let s = `data: ${JSON.stringify({ type: "message_start", message: { uuid: `a-${Date.now()}` } })}\n\n`;
   for (const p of text.match(/.{1,18}/gs)) s += `data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: p } })}\n\n`;
@@ -69,6 +70,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         res.writeHead(200, { "content-type": "text/event-stream" });
         return res.end(sse("Because the wall clamps the beam, so $C_1 = 0$."));
       }
+      if (req.method === "GET") apiGets.push(p);
       const m = p.match(/\/chat_conversations\/([0-9a-f-]{36})$/);
       if (req.method === "GET" && m) return json(200, { uuid: m[1], name: "chat", ...(MAIN[m[1]] || {}) });
       return json(200, {});
@@ -149,9 +151,22 @@ ok(savedB && savedB.sideProject && savedB.sideProject.name === "Chemistry", "rea
 // (c) claude.ai fallback helper asks on the project's page, and the bubble links to that chat
 await openClaude(CONV_C);
 await askAbout(claudeLine(), "Why are the constants zero?", "Via the helper tab");
-ok(pages.includes(`https://claude.ai/project/${PROJ_C}`), "Claude helper tab opened the project's page");
-const clLink = await S(".card a.icon").first().getAttribute("href");
-ok(/^https:\/\/claude\.ai\/chat\/[0-9a-f-]{36}$/.test(clLink || ""), `bubble links to the helper's chat (${clLink})`);
+ok(!pages.some((u) => u.includes("/project/")), "Claude helper tab never opens a project page (in new Projects that page is the project's own chat)");
+ok(pages.some((u) => u.startsWith("https://claude.ai/new")), "it asks in a fresh claude.ai chat instead");
+
+// (c2) newer Claude Projects: threads are Claude Code sessions (claude.ai/code/session_…).
+// Margin works there too; the side chat is a normal chat, and the session isn't looked up as a chat.
+creates.length = 0;
+apiGets.length = 0;
+await page.goto("https://claude.ai/code/session_01AbCdEfGh23456789");
+await page.waitForSelector(".font-claude-response .katex-display");
+await page.waitForTimeout(1000);
+await askAbout(claudeLine(), "Why are the constants zero?", "clamps");
+const createS = creates.filter((c) => /Margin notes/.test(c.name));
+ok(createS.length === 1 && !createS[0].project_uuid, `Claude Code session page: side chat made, outside any project (${JSON.stringify(createS.map((c) => c.project_uuid || "none"))})`);
+ok(!apiGets.some((g) => g.includes("session_")), "the session id is never sent to the chat API");
+await page.waitForTimeout(1500);
+ok(!!(await stored("margin:claude:session_01AbCdEfGh23456789")), "notes saved for that session");
 
 // (d) a ChatGPT chat in a project: the helper asks on that project's page
 await page.goto(`https://chatgpt.com/g/g-p-test-physics/c/${GPT_CONV}`);
