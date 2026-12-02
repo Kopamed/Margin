@@ -1,32 +1,44 @@
-// Margin's helper tab, used on both sites.
-// ChatGPT has no usable private API (it needs browser challenge tokens), and
-// claude.ai's private API can change, so Margin can also ask the way you would:
-// in a real background tab of the same site, with your own login. On ChatGPT
-// that's a *temporary chat* (not saved to your history) unless your chat is in a
-// project or you chose to keep side chats in your history. This file is both
-// sides: the helper tab types the question and reads the reply; the page you're
-// reading sends questions and gets answers.
+// Margin's helper tab, used on all sites.
+// ChatGPT and Gemini have no usable private API (ChatGPT needs browser challenge
+// tokens), and claude.ai's private API can change, so Margin can also ask the way
+// you would: in a real background tab of the same site, with your own login. On
+// ChatGPT that's a *temporary chat* (not saved to your history) unless your chat
+// is in a project or you chose to keep side chats in your history. On Gemini it's
+// a normal new chat (saved in your Gemini activity). This file is both sides: the
+// helper tab types the question and reads the reply; the page you're reading sends
+// questions and gets answers.
 (() => {
   if (window !== window.top) return;
-  const IS_GPT = /chatgpt\.com$/.test(location.hostname);
-  const SITE = IS_GPT
-    ? {
-        composer: '#prompt-textarea, div[contenteditable="true"], textarea',
-        send: 'button[data-testid="send-button"], #composer-submit-button, button[aria-label*="Send" i]',
-        stop: 'button[data-testid="stop-button"], button[aria-label*="Stop" i]',
-        replies: '[data-message-author-role="assistant"]',
-        users: '[data-message-author-role="user"]',
-        body: ".markdown",
-      }
-    : {
-        composer: 'div.ProseMirror[contenteditable="true"], [contenteditable="true"][role="textbox"], [contenteditable="true"], textarea',
-        send: 'button[aria-label*="Send" i], button[type="submit"]',
-        stop: 'button[aria-label*="Stop" i], [data-is-streaming="true"]',
-        replies: ".font-claude-response, .font-claude-message, [data-testid='assistant-message'], [data-margin-assistant]",
-        users: '[data-testid="user-message"], .font-user-message, [data-margin-user]',
-        body: ".standard-markdown, .progressive-markdown",
-      };
-  const NAME = IS_GPT ? "ChatGPT" : "Claude";
+  const SITE_NAME = /chatgpt\.com$/.test(location.hostname) ? "chatgpt" : /gemini\.google\.com$/.test(location.hostname) ? "gemini" : "claude";
+  const SITE = {
+    chatgpt: {
+      composer: '#prompt-textarea, div[contenteditable="true"], textarea',
+      send: 'button[data-testid="send-button"], #composer-submit-button, button[aria-label*="Send" i]',
+      stop: 'button[data-testid="stop-button"], button[aria-label*="Stop" i]',
+      replies: '[data-message-author-role="assistant"]',
+      users: '[data-message-author-role="user"]',
+      body: ".markdown",
+    },
+    // Gemini: Quill editor inside <rich-textarea>; while answering, its Send button
+    // turns into "Stop response" (button.send-button.stop).
+    gemini: {
+      composer: 'rich-textarea .ql-editor[contenteditable="true"], .ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea',
+      send: 'button.send-button:not(.stop), button[aria-label*="Send" i]',
+      stop: 'button[aria-label*="Stop" i], button.send-button.stop',
+      replies: "model-response",
+      users: "user-query",
+      body: "message-content .markdown, .model-response-text .markdown, message-content, .model-response-text",
+    },
+    claude: {
+      composer: 'div.ProseMirror[contenteditable="true"], [contenteditable="true"][role="textbox"], [contenteditable="true"], textarea',
+      send: 'button[aria-label*="Send" i], button[type="submit"]',
+      stop: 'button[aria-label*="Stop" i], [data-is-streaming="true"]',
+      replies: ".font-claude-response, .font-claude-message, [data-testid='assistant-message'], [data-margin-assistant]",
+      users: '[data-testid="user-message"], .font-user-message, [data-margin-user]',
+      body: ".standard-markdown, .progressive-markdown",
+    },
+  }[SITE_NAME];
+  const NAME = { chatgpt: "ChatGPT", gemini: "Gemini", claude: "Claude" }[SITE_NAME];
   const role = chrome.runtime.sendMessage({ type: "gpt-role" }).then((r) => !!(r && r.worker)).catch(() => false);
   window.__marginRole = role; // content.js waits for this and stays out of the helper tab
 
@@ -46,6 +58,11 @@
       const walk = (n) => {
         if (n.nodeType === 3) return n.textContent;
         if (n.nodeType !== 1) return "";
+        if (n.hasAttribute("data-math")) {
+          // Gemini keeps the TeX of its math here
+          const t = n.getAttribute("data-math");
+          return n.matches(".math-block, div") ? `\n$$${t}$$\n` : `$${t}$`;
+        }
         if (n.classList.contains("katex")) {
           const tex = n.querySelector('annotation[encoding="application/x-tex"]');
           if (tex) return n.closest(".katex-display") ? `\n$$${tex.textContent}$$\n` : `$${tex.textContent}$`;
@@ -183,8 +200,8 @@
       if (!sent()) {
         // Last resort on ChatGPT: open the question as a link (chatgpt.com/?q=…),
         // which ChatGPT sends by itself. The background reloads this tab with it.
-        if (IS_GPT) return post({ id, needUrl: true, details: `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}` });
-        return fail(id, "sending your question", `tried: ${tries.join(", ") || "no Send button"}`);
+        if (SITE_NAME === "chatgpt") return post({ id, needUrl: true, details: `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}` });
+        return fail(id, "sending your question", `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}`);
       }
       post({ id, sent: true });
       box.blur();
@@ -217,8 +234,8 @@
         } else if (text && !stopBtn() && Date.now() - stableSince > 1200) break;
       }
       if (!last) return fail(id, "reading the answer");
-      // The site moves a new saved chat to its own address (…/c/<id> or /chat/<id>) once it starts.
-      const chatUrl = wantUrl ? await waitFor(() => (/\/(c|chat)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null), 3000) : null;
+      // The site moves a new saved chat to its own address (…/c/<id>, /chat/<id>, /app/<id>) once it starts.
+      const chatUrl = wantUrl ? await waitFor(() => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null), 3000) : null;
       post({ id, text: last, done: true, chatUrl });
     }
 
@@ -260,7 +277,7 @@
   });
 
   // The ChatGPT project this page is in ("g-p-<hash>-<slug>"), or null.
-  const gptProject = () => (IS_GPT && (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1]) || null;
+  const gptProject = () => (SITE_NAME === "chatgpt" && (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1]) || null;
 
   // prompt: what to send if the helper tab still holds this bubble's chat;
   // fullPrompt: everything Claude/ChatGPT needs if it has to start over.

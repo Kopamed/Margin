@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Gemini</title>
+<link rel="stylesheet" href="/__mock/katex.min.css"><script src="/__mock/katex.min.js"></script>
+<style>
+ /* Plain stand-in for gemini.google.com, only used to test Margin offline. It uses
+    Gemini's own element names: user-query, model-response > message-content > .markdown,
+    rich-textarea > .ql-editor (Quill), button.send-button that turns into "Stop response". */
+ body{margin:0;background:#fff;color:#1f1f1f;font:16px/1.7 system-ui,sans-serif}
+ bard-sidenav{display:block;width:272px;background:#f0f4f9;height:100vh;padding:12px;box-sizing:border-box}
+ main{flex:1;height:100vh;display:flex;flex-direction:column}
+ infinite-scroller{display:block;flex:1;overflow:auto}
+ .conversation-container{max-width:760px;margin:0 auto;padding:24px 24px 0}
+ #chat-history{padding-bottom:140px}
+ user-query{display:block}.query-content{display:flex;justify-content:flex-end;margin:0 0 20px}
+ .user-query-bubble-with-background{background:#e9eef6;border-radius:24px 4px 24px 24px;padding:12px 16px}
+ .query-text-line{margin:0}
+ model-response,message-content,response-container,message-actions{display:block}
+ message-actions{color:#777;font-size:13px;margin:4px 0 24px}
+ .math-block{display:block}
+ input-area-v2{display:block;padding:12px}
+ .text-input-field{max-width:760px;margin:0 auto;border:1px solid #ddd;border-radius:28px;padding:8px 16px;display:flex;align-items:center}
+ rich-textarea{display:block;flex:1}
+ .ql-editor{min-height:24px;outline:none}.ql-editor p{margin:0}
+ .ql-editor.ql-blank::before{content:attr(data-placeholder);color:#999;position:absolute;pointer-events:none}
+</style></head>
+<body class="light-theme"><div style="display:flex"><bard-sidenav><p>Recent</p><p>Fourier series of a square wave</p><div>Gems</div></bard-sidenav><main>
+ <infinite-scroller class="chat-history" id="scroller"><div id="chat-history" class="chat-history-scroll-container"></div></infinite-scroller>
+ <input-area-v2><div class="text-input-field">
+   <rich-textarea class="text-input-field_textarea"><div class="ql-editor ql-blank textarea" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Enter a prompt here" data-placeholder="Ask Gemini"><p><br></p></div></rich-textarea>
+   <div class="trailing-actions-wrapper"><button class="send-button" id="send" aria-label="Send message" aria-disabled="true">➤</button></div>
+ </div></input-area-v2>
+</main></div>
+<script>
+const hist = document.getElementById('chat-history');
+const box = document.querySelector('.ql-editor');
+const send = document.getElementById('send');
+const tex = (t, display) => {
+  const html = katex.renderToString(t, { throwOnError: false, displayMode: display });
+  return display ? `<div class="math-block" data-math="${t.replace(/"/g, '&quot;')}">${html}</div>` : `<span class="math-inline" data-math="${t.replace(/"/g, '&quot;')}">${html}</span>`;
+};
+const inl = (s) => s.replace(/\$([^$]+)\$/g, (_, t) => tex(t, false));
+// one conversation turn = <div class="conversation-container"> with a user-query and a model-response
+function turn(q) {
+  const c = document.createElement('div'); c.className = 'conversation-container';
+  c.innerHTML = '<user-query><div class="query-content"><span class="user-query-bubble-with-background"><div class="query-text" dir="ltr"><p class="query-text-line"></p></div></span></div></user-query>';
+  c.querySelector('.query-text-line').textContent = q;
+  hist.appendChild(c); return c;
+}
+function answer(c, html) {
+  const r = document.createElement('model-response');
+  r.innerHTML = '<response-container><div class="response-container-content"><message-content class="model-response-text"><div class="markdown markdown-main-panel" aria-live="polite" aria-busy="false"></div></message-content></div></response-container><message-actions><button aria-label="Good response">👍</button> <button aria-label="Copy">⧉</button></message-actions>';
+  r.querySelector('.markdown').innerHTML = html;
+  c.appendChild(r); return r.querySelector('.markdown');
+}
+if (/^\/app\/[0-9a-f]+/.test(location.pathname)) {
+  const c = turn('What is the Fourier series of a square wave?');
+  answer(c, [
+    '<p>Take the odd square wave $f(x) = 1$ on $(0, \\pi)$ and $-1$ on $(-\\pi, 0)$.</p>',
+    '<p>Because it is odd, every cosine coefficient vanishes: $a_n = 0$.</p>',
+    tex('b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)', true),
+    '<p>So only odd $n$ survive, with $b_n = \\frac{4}{n\\pi}$:</p>',
+    tex('f(x) = \\frac{4}{\\pi}\\sum_{k=0}^{\\infty} \\frac{\\sin((2k+1)x)}{2k+1}', true),
+  ].map(inl).join(''));
+}
+// Quill: ql-blank while empty; the Send button is aria-disabled until there's text
+const text = () => box.innerText.replace(/\n$/, '').trim();
+const sync = () => { box.classList.toggle('ql-blank', !text()); if (!send.classList.contains('stop')) send.setAttribute('aria-disabled', text() ? 'false' : 'true'); };
+box.addEventListener('input', sync);
+// Enter sends, like Gemini (Shift+Enter is a new line)
+box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); trySend(); } });
+send.onclick = () => { if (!send.classList.contains('stop')) trySend(); };
+// fake model: answers whatever is typed, streaming, with the button turned into "Stop response" meanwhile
+// (a question containing STUCKSEND is never sent, like an editor that ignores us)
+function trySend() {
+  const q = text();
+  if (!q || send.getAttribute('aria-disabled') === 'true' || /STUCKSEND/.test(q)) return;
+  window.__lastQ = q;
+  box.innerHTML = '<p><br></p>'; sync();
+  const c = turn(q.slice(0, 80));
+  // like Gemini: a new chat moves to its own address once it's sent
+  if (!/^\/app\/[0-9a-f]+/.test(location.pathname)) history.pushState(null, '', `/app/${[...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('')}`);
+  if (/FAILME/.test(q)) { const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong. Please try again.'; document.body.appendChild(a); return; }
+  send.classList.add('stop'); send.setAttribute('aria-label', 'Stop response'); send.setAttribute('aria-disabled', 'false');
+  const reply = /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
+    ? '<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$, giving <strong>$b_n = 4/(n\\pi)$</strong>.</p>'
+    : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
+  const md = answer(c, ''); md.setAttribute('aria-busy', 'true'); let i = 0; const full = inl(reply);
+  const t = setInterval(() => {
+    i += 600; md.innerHTML = full.slice(0, i).replace(/<[^>]*$/, '');
+    if (i >= full.length) { md.innerHTML = full; md.setAttribute('aria-busy', 'false'); clearInterval(t); send.classList.remove('stop'); send.setAttribute('aria-label', 'Send message'); sync(); }
+  }, 80);
+}
+</script></body></html>

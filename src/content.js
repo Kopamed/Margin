@@ -1,5 +1,5 @@
-// Margin: double-click any line of a Claude or ChatGPT answer, ask about just
-// that line, and get a short answer right next to it.
+// Margin: double-click any line of a Claude, ChatGPT or Gemini answer, ask about
+// just that line, and get a short answer right next to it.
 const __marginMain = () => {
   if (window !== window.top || window.__marginLoaded) return; // frames run nothing here
   window.__marginLoaded = true;
@@ -15,19 +15,30 @@ const __marginMain = () => {
   // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
 
-  // ---------- claude.ai adapter (the only DOM knowledge about the host site) ----------
-  const IS_GPT = /(^|\.)chatgpt\.com$|(^|\.)openai\.com$/.test(location.hostname);
+  // ---------- site adapter (the only DOM knowledge about the host site) ----------
+  // name: "claude" | "chatgpt" | "gemini". usesHelper: the site has no API Margin can
+  // use, so questions always go through a background tab of the site (helper.js).
+  const SITE_NAME = /(^|\.)chatgpt\.com$|(^|\.)openai\.com$/.test(location.hostname) ? "chatgpt" : /(^|\.)gemini\.google\.com$/.test(location.hostname) ? "gemini" : "claude";
   const site = {
-    name: IS_GPT ? "chatgpt" : "claude",
-    label: IS_GPT ? "ChatGPT" : "Claude",
+    name: SITE_NAME,
+    label: { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" }[SITE_NAME],
+    usesHelper: SITE_NAME !== "claude",
     convKey() {
-      const m = location.pathname.match(IS_GPT ? /\/c\/([0-9a-f-]{20,})/i : /\/chat\/([0-9a-f-]{36})/i);
-      return m ? m[1] : null;
+      const re = {
+        chatgpt: /\/c\/([0-9a-f-]{20,})/i,
+        // gemini.google.com/app/<id> or /gem/<gem>/<id>, optionally behind /u/<n>
+        gemini: /^(?:\/u\/\d+)?\/(?:app|gem\/[^/]+)\/([0-9a-f]{8,})(?:[/?#]|$)/i,
+        // classic chats (/chat/<uuid>) and Claude Code sessions, which the newer
+        // Claude Projects use for their threads (/code/session_<id>)
+        claude: /\/(?:chat\/([0-9a-f-]{36})|code\/(session_[A-Za-z0-9]{8,}))/i,
+      }[this.name];
+      const m = location.pathname.match(re);
+      return m ? m[1] || m[2] : null;
     },
-    // Known markers for Claude's answers. claude.ai changes its markup often, so
-    // these are only hints: answerOf() falls back to a structural guess.
-    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"]',
-    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"]',
+    // Known markers for the answers (Claude, ChatGPT, Gemini). Sites change their markup
+    // often, so these are only hints: answerOf() falls back to a structural guess.
+    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], message-content, .model-response-text',
+    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], user-query, .query-text',
     SKIP: 'nav, aside, header, footer, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
     answerOf(el) {
       if (!el || !(el instanceof Element)) return null;
@@ -88,16 +99,19 @@ const __marginMain = () => {
       return !!msg.closest('[data-is-streaming="true"]') && !msg.closest('[data-is-streaming="false"]');
     },
     title() {
-      return (document.title || "").replace(/\s*[-–|]\s*(Claude|ChatGPT)\s*$/i, "").trim() || "Chat";
+      return (document.title || "").replace(/\s*[-–|]\s*(Claude|ChatGPT|(Google )?Gemini)\s*$/i, "").replace(/^\s*(Claude|ChatGPT|(Google )?Gemini)\s*$/i, "").trim() || "Chat";
     },
     composer() {
-      return document.querySelector('#prompt-textarea, div.ProseMirror[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea');
+      return document.querySelector('#prompt-textarea, div.ProseMirror[contenteditable="true"], rich-textarea .ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea');
     },
     isDark() {
       const h = document.documentElement;
       const mode = (h.dataset.mode || h.dataset.theme || "").toLowerCase();
       if (mode) return mode.includes("dark");
       if (h.classList.contains("dark")) return true;
+      const b = document.body && document.body.classList; // Gemini: dark-theme / light-theme on <body>
+      if (b && b.contains("dark-theme")) return true;
+      if (b && b.contains("light-theme")) return false;
       return matchMedia("(prefers-color-scheme: dark)").matches;
     },
   };
@@ -114,8 +128,14 @@ const __marginMain = () => {
   const uid = () => Math.random().toString(36).slice(2, 10);
 
   function lineText(el) {
-    // KaTeX keeps the original TeX in an annotation; prefer it so Claude sees real math.
+    // KaTeX keeps the original TeX in an annotation (Gemini also in data-math); prefer it so the model sees real math.
+    const wrap = el.parentElement && el.parentElement.closest("[data-math]");
+    if (wrap) return norm(`$$${wrap.getAttribute("data-math")}$$`);
     const clone = el.cloneNode(true);
+    clone.querySelectorAll("[data-math]").forEach((k) => {
+      const t = k.getAttribute("data-math");
+      k.replaceWith(document.createTextNode(k.matches(".math-block, div") ? `$$${t}$$` : `$${t}$`));
+    });
     clone.querySelectorAll(".katex").forEach((k) => {
       const tex = k.querySelector('annotation[encoding="application/x-tex"]');
       if (tex) k.replaceWith(document.createTextNode(k.closest(".katex-display") ? `$$${tex.textContent}$$` : `$${tex.textContent}$`));
@@ -643,7 +663,7 @@ const __marginMain = () => {
   const RULES =
     "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Use $...$ for math. No preamble and no recap.";
   const MARK = "  ← THE ANSWER MY QUESTION IS ABOUT";
-  const CAP = IS_GPT ? 60000 : 120000; // characters of conversation sent along
+  const CAP = site.usesHelper ? 60000 : 120000; // characters of conversation sent along
 
   function domTranscript() {
     const users = site.userMessages().filter((u, _, all) => !host.contains(u) && !all.some((o) => o !== u && o.contains(u)));
@@ -705,7 +725,7 @@ const __marginMain = () => {
     const dom = domTranscript();
     let msgs = dom;
     let mark = dom.findIndex((m) => m.el === msg);
-    if (!IS_GPT && API && API.transcript && isChatId(convKey)) {
+    if (site.name === "claude" && API && API.transcript && isChatId(convKey)) {
       try {
         const api = await within(API.transcript(convKey), 5000);
         const apiA = api.filter((m) => m.role === "assistant");
@@ -809,12 +829,13 @@ const __marginMain = () => {
 
   // claude.ai: use its private API (fast, streams, keeps a side chat). If that API
   // fails for a reason other than login or limits, ask through a background
-  // claude.ai tab instead, the same way Margin always does on ChatGPT.
+  // claude.ai tab instead, the same way Margin always does on ChatGPT and Gemini.
   let apiBroken = false;
-  const viaHelper = (note) => IS_GPT || apiBroken || note.viaHelper;
+  const viaHelper = (note) => site.usesHelper || apiBroken || note.viaHelper;
 
-  // ChatGPT: the "g-p-…" project in the address; claude.ai: the main chat's project
-  const helperProject = () => (IS_GPT ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : store.sideProject && store.sideProject.uuid) || null;
+  // ChatGPT: the "g-p-…" project in the address; claude.ai: the main chat's project; Gemini: none
+  const helperProject = () =>
+    (site.name === "chatgpt" ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : site.name === "claude" ? store.sideProject && store.sideProject.uuid : null) || null;
   async function askHelper(note, follow, onText) {
     const ctx = await contextOf(note);
     // If the helper tab no longer holds this note's chat, it starts over with everything.
@@ -919,7 +940,7 @@ const __marginMain = () => {
 
   function explain(e) {
     if (isDeadContext(e)) return "Margin was just updated or reloaded. Reload this tab (F5) and ask again.";
-    if (IS_GPT) return e.message || "ChatGPT didn't answer.";
+    if (site.usesHelper) return e.message || `${site.label} didn't answer.`;
     if (!e.status && e.message) return e.message;
     if (e.status === 401 || e.status === 403) return "You don't seem to be logged in to claude.ai in this tab.";
     if (e.status === 429) return "You've hit your Claude usage limit for now. Try again later, or ask in the main chat.";
@@ -929,7 +950,7 @@ const __marginMain = () => {
 
   // ---------- notes: one sticky note per question ----------
   const byId = (id) => store.notes.find((n) => n.id === id);
-  const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (!IS_GPT && !note.viaHelper && store.sideConvId ? `/chat/${store.sideConvId}` : null);
+  const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (site.name === "claude" && !note.viaHelper && store.sideConvId ? `/chat/${store.sideConvId}` : null);
 
   function turnsHtml(note) {
     return note.turns
@@ -1765,7 +1786,7 @@ const __marginMain = () => {
     }
     schedule();
   }
-  const readEnabled = (enabled) => ({ claude: true, chatgpt: true, ...(enabled || {}) })[site.name];
+  const readEnabled = (enabled) => ({ claude: true, chatgpt: true, gemini: true, ...(enabled || {}) })[site.name];
   chrome.storage.local.get("enabled").then(({ enabled }) => setHidden(!readEnabled(enabled))).catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area === "local" && ch.enabled) setHidden(!readEnabled(ch.enabled.newValue));
@@ -1773,7 +1794,7 @@ const __marginMain = () => {
   const setEnabled = (on) =>
     chrome.storage.local
       .get("enabled")
-      .then(({ enabled }) => chrome.storage.local.set({ enabled: { claude: true, chatgpt: true, ...(enabled || {}), [site.name]: on } }))
+      .then(({ enabled }) => chrome.storage.local.set({ enabled: { claude: true, chatgpt: true, gemini: true, ...(enabled || {}), [site.name]: on } }))
       .catch(() => setHidden(!on));
   let update = null;
   chrome.runtime
@@ -1946,6 +1967,6 @@ const __marginMain = () => {
   }, 700);
   onRoute();
 };
-// On chatgpt.com, wait to learn whether this tab is Margin's helper tab (then stay out of it).
+// Wait to learn whether this tab is Margin's helper tab (then stay out of it).
 if (window.__marginRole) window.__marginRole.then((isWorker) => !isWorker && __marginMain());
 else __marginMain();
