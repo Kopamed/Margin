@@ -57,6 +57,8 @@ svg.wires circle { opacity: .9; }
 .dot:hover { transform: scale(1.15); }
 .title { flex: 1; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
 .title b { font-weight: 600; }
+.card:not(.folded) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
+.turns > .q:first-child { display: none; }
 .title .dots { color: var(--muted); }
 .hb {
   flex: none; border: 0; background: none; color: var(--muted); width: 22px; height: 22px; border-radius: 6px; cursor: pointer;

@@ -618,11 +618,13 @@ const __marginMain = () => {
   let apiBroken = false;
   const viaHelper = (note) => IS_GPT || apiBroken || note.viaHelper;
 
+  // ChatGPT: the "g-p-…" project in the address; claude.ai: the main chat's project
+  const helperProject = () => (IS_GPT ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : store.sideProject && store.sideProject.uuid) || null;
   async function askHelper(note, prompt, onText) {
     // If the helper tab no longer holds this bubble's chat, it starts over with everything.
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const fullPrompt = note.turns.length === 1 ? note.firstPrompt : `${note.firstPrompt || ""}\n\n${past}\n\nNow: ${prompt}`;
-    const project = IS_GPT ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : store.sideProject && store.sideProject.uuid;
+    const project = helperProject();
     const res = await window.MarginHelper.send({ key: note.id, prompt: note.turns.length === 1 ? note.firstPrompt : prompt, fullPrompt, onText, project: project || null });
     if (res && res.chatUrl) note.chatUrl = res.chatUrl;
     return res;
@@ -881,7 +883,7 @@ const __marginMain = () => {
         return;
       }
       case "peek":
-        window.MarginHelper.show().then((shown) => {
+        window.MarginHelper.show(helperProject()).then((shown) => {
           if (!shown) actEl.textContent = `(the ${site.label} tab was closed; Try again opens a new one)`;
         });
         return;
@@ -1467,10 +1469,11 @@ const __marginMain = () => {
     bar.setVisible(!!convKey);
     const found = site.assistantMessages().length;
     let notice = null;
-    if (hidden) notice = { text: `Margin is off on ${site.label}`, action: { label: "Turn on", run: () => setEnabled(true) } };
+    if (hidden) notice = { text: `Margin is off on ${site.label}`, badge: "off", action: { label: "Turn on", run: () => setEnabled(true) } };
     else if (!store.notes.length && !found && convKey)
       notice = {
         text: `Can't find ${site.label}'s answers on this page`,
+        badge: "?",
         action: {
           label: "Copy debug info",
           run: () =>
@@ -1480,7 +1483,8 @@ const __marginMain = () => {
             ),
         },
       };
-    else if (update) notice = { text: `Margin ${update.latest} is out`, badge: true, action: { label: "Get it ↗", run: () => window.open(update.updateUrl, "_blank", "noopener") } };
+    else if (update) notice = { text: `Margin ${update.latest} is out`, badge: "update", action: { label: "Get it ↗", run: () => window.open(update.updateUrl, "_blank", "noopener") } };
+    bar.setAllHidden(store.notes.length > 0 && store.notes.every((n) => n.state === "min"));
     const key = notice ? `${notice.text}|${notice.action && notice.action.label}` : "";
     if (key !== noticeKey) {
       noticeKey = key;

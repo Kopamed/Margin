@@ -100,7 +100,8 @@ const ok = (c, m) => {
 };
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 const extId = new URL(sw.url()).host;
-const stored = (key) => sw.evaluate((k) => chrome.storage.local.get(k).then((r) => r[k]), key);
+// notes are saved a moment after they change
+const stored = async (key) => (await new Promise((r) => setTimeout(r, 600)), sw.evaluate((k) => chrome.storage.local.get(k).then((r) => r[k]), key));
 
 const page = ctx.pages()[0] || (await ctx.newPage());
 const S = (sel) => page.locator("margin-notes").locator(sel);
@@ -186,7 +187,8 @@ await page.waitForTimeout(1000);
 await askAbout(gptLine(), "Why do only odd n survive?", "for even");
 ok(pages.includes("https://chatgpt.com/"), "helper used https://chatgpt.com/ (saved chat)");
 ok(!pages.some((u) => u.includes("temporary-chat")), "not a temporary chat");
-const gptLink2 = await S(".card a.icon").first().getAttribute("href");
+await S('.card a.icon[href^="https://chatgpt.com/c/"]').waitFor({ timeout: 8000 }).catch(() => {});
+const gptLink2 = await S(".card a.icon").last().getAttribute("href");
 ok(/^https:\/\/chatgpt\.com\/c\/[0-9a-f-]{36}$/.test(gptLink2 || "") && !gptLink2.includes(GPT_CONV), `bubble links to the new saved chat (${gptLink2})`);
 ok(ctx.pages().some((p) => p.url().includes("/g/g-p-test-physics/")), "the project's helper tab was left alone (one helper per project)");
 

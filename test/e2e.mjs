@@ -189,15 +189,8 @@ ok(await S(".sel-chip").isVisible(), "drag-selecting words shows 'Ask about this
 await page.mouse.click(box.x + 5, box.y - 40);
 await page.waitForTimeout(200);
 
-// 5) kept bubbles survive a reload, closed/unkept ones don't
-await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));
-await page.waitForTimeout(300);
-await S('[data-act="keep"]').nth(0).click();
-await bc.evaluate((e) => e.scrollIntoView({ block: "start" }));
-await page.waitForTimeout(300);
-await S('[data-act="keep"]').nth(1).click();
-await page.waitForTimeout(300);
-ok((await S(".keep.on").count()) === 2, "Keep pins a bubble");
+// 5) every note is saved automatically and comes back after a reload
+await page.waitForTimeout(600);
 await page.reload();
 await page.waitForSelector((markup === "known" ? ".font-claude-response" : ".prose-x") + " .katex-display");
 await page.waitForTimeout(1500);

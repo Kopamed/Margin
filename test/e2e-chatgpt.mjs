@@ -92,8 +92,8 @@ ok(cardBox.x > 600, `bubble sits beside the answer, not over the sidebar (x=${Ma
 await S('[data-act="del"]').click();
 await page.waitForTimeout(300);
 ok((await S(".card").count()) === 0, "closing the bubble removes it");
-// the corner pill says when a newer version is on GitHub
-ok(/update/.test(await S(".pill").innerText()), "pill shows 'update' when a newer release exists");
+// the notes bar says when a newer version is on GitHub
+ok(/update/.test(await S(".mb-pill").textContent()), "notes bar shows 'update' when a newer release exists");
 // the toolbar popup can switch Margin off for this site
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 const extId = new URL(sw.url()).host;
@@ -104,11 +104,11 @@ ok(/v9\.9\.9 is out/.test(await pop.locator("#upd").innerText()), "popup shows t
 await pop.locator("#chatgpt").click();
 await page.bringToFront();
 await page.waitForTimeout(500);
-ok(/off/.test(await S(".pill").innerText()), "switching ChatGPT off in the popup turns Margin off on the page");
+ok(/off/.test(await S(".mb-pill").textContent()), "switching ChatGPT off in the popup turns Margin off on the page");
 await pop.locator("#chatgpt").click();
 await pop.close();
 await page.waitForTimeout(500);
-ok(!/off/.test(await S(".pill").innerText()), "and back on");
+ok(!/off/.test(await S(".mb-pill").textContent()), "and back on");
 // a ChatGPT-side error is reported with the step and ChatGPT's own message, and can be peeked at
 const line2 = page.locator('[data-message-author-role="assistant"] p', { hasText: "only odd" });
 const b2 = await line2.boundingBox();
