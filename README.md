@@ -30,6 +30,7 @@ In a normal chat you scroll to the bottom, paste the line, explain which one you
 Margin works like pen and paper instead:
 
 - **Double-click any line → ask.** Equations, list items, table rows, code blocks, anything. The line under your mouse is softly highlighted so you know what you'll be asking about.
+- **Notes know the whole conversation.** Every question goes with the full chat (on Claude including the text of files you attached), with the answer you're asking about marked. Follow-ups also get anything new in the main chat. Quick questions get short notes; deep ones get the depth they need.
 - **Short answers, right where you asked.** They land as a note in the margin, wired to the exact line, not as a new wall of text at the bottom.
 - **Branch as much as you want.** Every line gets its own note, every note can take follow-ups. All your trains of thought stay visible on the same page.
 - **One-click follow-ups:** *Simpler*, *More detail*, *Give an example*, or type your own.
@@ -40,7 +41,7 @@ Margin works like pen and paper instead:
   - **⤢ expand** a note, or drag its corner to any size,
   - **fold** it to a one-line title (click the title), or **– minimize** it into the notes bar,
   - **↺** (or double-click the title) puts a note back next to its line.
-- **The notes bar** (bottom right) lists every note in the chat. Click one to jump to its line, filter by colour, hide or show them all, **Tidy up** in one click (everything back in the margin, all folded but the newest), or **copy the whole chat's notes as Markdown** for your own notes app.
+- **The notes bar** (bottom right, or **double-tap Ctrl**) lists every note in the chat. Click one to jump to its line, filter by colour, hide or show them all, **Tidy up** in one click (everything back in the margin, all folded but the newest), or **copy the whole chat's notes as Markdown** for your own notes app.
 - **Everything is saved.** Notes, their positions, colours and sizes come back exactly as you left them when you reopen the chat. Deleted one by accident? *Undo*.
 - **Select a few words** instead of a whole line, and an *Ask about this* chip appears (`Alt+Q` works here too).
 
@@ -66,7 +67,7 @@ Margin works like pen and paper instead:
 
 Updating: Margin tells you when a new version is out (a small **update** badge on the notes bar and in the toolbar popup). Unzip the new version over the old folder, hit ↻ on Margin in `chrome://extensions` and reload your chat tab.
 
-The toolbar button turns Margin on or off per site and has a *Report a problem* link.
+**Settings** (the toolbar button, or ⚙ in the notes list): Margin on/off per site, the double-tap shortcut (double-tap **Ctrl** opens your notes; pick Alt, Shift, ⌘ or off), and whether ChatGPT side chats are saved. There's also a *Report a problem* link.
 
 Works in Chrome, Edge, Brave, Arc and other Chromium browsers.
 

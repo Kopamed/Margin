@@ -246,6 +246,10 @@ async function status(force) {
   return { version, latest, updateUrl: upd && upd.url, updateAvailable: !!latest && newer(latest, version) };
 }
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg && msg.type === "margin-settings") {
+    chrome.runtime.openOptionsPage();
+    return;
+  }
   if (msg && msg.type === "margin-status") {
     status(msg.force).then(reply);
     return true;

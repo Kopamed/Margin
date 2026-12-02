@@ -178,15 +178,15 @@ ok(/Derive the tip deflection/.test(doc0) && /THE ANSWER MY QUESTION IS ABOUT/.t
 
 // 3) follow-up on the first note (meanwhile the main chat has moved on)
 if (!record)
-  await page.evaluate(() => {
-    const col = document.getElementById("answer").parentElement.parentElement;
-    const u = document.createElement("div");
-    u.setAttribute("data-margin-user", "");
-    u.textContent = "What about a distributed load w?";
-    const w = document.createElement("div");
-    w.innerHTML = '<div class="font-claude-response"><p>For a uniform load w the tip deflection is wL^4/(8EI).</p></div>';
-    col.append(u, w);
-  });
+  await page.evaluate(
+    (html) => {
+      const col = document.getElementById("answer").parentElement.parentElement;
+      const t = document.createElement("template");
+      t.innerHTML = html;
+      col.append(...t.content.childNodes);
+    },
+    rewrite('<div data-margin-user>What about a distributed load w?</div><div data-is-streaming="false"><div class="font-claude-response"><p>For a uniform load w the tip deflection is wL^4/(8EI).</p></div></div>')
+  );
 const first = S(".card").first();
 await momentEq.evaluate((e) => e.scrollIntoView({ block: "center" }));
 await page.waitForTimeout(300);

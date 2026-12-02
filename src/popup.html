@@ -24,6 +24,10 @@
   kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font: 11px ui-monospace, monospace; color: var(--ink); }
   .hint { display: block; color: var(--muted); font-size: 11.5px; padding-bottom: 4px; }
   label input[type=checkbox] { flex: none; margin-left: 10px; }
+  h2 { margin: 2px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  select { font: inherit; color: var(--ink); background: var(--chip); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; margin-left: 10px; }
+  body.page { width: auto; max-width: 420px; margin: 24px auto; border: 1px solid var(--line); border-radius: 14px; }
+  html:has(body.page) { background: var(--chip); }
   footer { display: flex; gap: 14px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
   footer a, .upd a { text-decoration: none; }
   footer a { color: var(--muted); }
@@ -34,19 +38,35 @@
   <header><img src="../icons/48.png" alt=""><b>Margin</b><span id="ver"></span></header>
   <div class="upd" id="upd"></div>
   <section>
-    <label>On claude.ai <input type="checkbox" id="claude"></label>
-    <label>On chatgpt.com <input type="checkbox" id="chatgpt"></label>
+    <h2>Use Margin on</h2>
+    <label>claude.ai <input type="checkbox" id="claude"></label>
+    <label>chatgpt.com <input type="checkbox" id="chatgpt"></label>
   </section>
   <section>
-    <label>Save ChatGPT side chats in my history <input type="checkbox" id="saveGptHistory"></label>
+    <h2>Shortcut</h2>
+    <label class="sel">Double-tap
+      <select id="hotkey">
+        <option value="Control">Ctrl</option>
+        <option value="Alt">Alt / Option</option>
+        <option value="Shift">Shift</option>
+        <option value="Meta">⌘ / Windows key</option>
+        <option value="off">Off</option>
+      </select>
+    </label>
+    <small class="hint">Tap the key twice quickly to open your notes, same as clicking <b>✎ Margin</b> in the bottom-right corner.</small>
+  </section>
+  <section>
+    <h2>ChatGPT</h2>
+    <label>Save side chats in my history <input type="checkbox" id="saveGptHistory"></label>
     <small class="hint">Off: Margin asks ChatGPT in temporary chats. Chats in a project always go to that project.</small>
   </section>
   <section>
+    <h2>How to use</h2>
     <ul>
-      <li><b>Double-click</b> any line of an answer</li>
+      <li><b>Double-click</b> any line of an answer to ask about it</li>
       <li>Or select some words, or press <kbd>Alt</kbd>+<kbd>Q</kbd></li>
       <li><b>Drag</b> a note by its title, <b>📌</b> pins it to the screen</li>
-      <li>All notes are listed in the <b>✎ Margin</b> bar, bottom right</li>
+      <li>All your notes are in <b>✎ Margin</b>, bottom right</li>
     </ul>
   </section>
   <footer>

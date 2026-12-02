@@ -1235,6 +1235,7 @@ const __marginMain = () => {
           saveSoon();
         },
         exportMarkdown: () => exportMarkdown(),
+        settings: () => chrome.runtime.sendMessage({ type: "margin-settings" }).catch(() => toast("Open Margin's settings from its toolbar button.")),
       },
     });
   let barTimer = 0;
@@ -1648,6 +1649,40 @@ const __marginMain = () => {
       bar.setNotice(notice);
     }
   }
+
+  // Double-tap a key (Ctrl by default, changeable in Settings) to open your notes,
+  // like clicking ✎ Margin in the corner. Only a clean double tap counts: two quick
+  // presses of that key alone, so normal shortcuts like Ctrl+C never trigger it.
+  let hotkey = "Control";
+  chrome.storage.local.get("hotkey").then((r) => (hotkey = r.hotkey || "Control")).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.hotkey && (hotkey = ch.hotkey.newValue || "Control"));
+  let tapDown = 0;
+  let lastTap = 0;
+  let tapClean = false;
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === hotkey && !e.repeat) {
+        tapDown = Date.now();
+        tapClean = true;
+      } else tapClean = false; // another key: it's a shortcut, not a tap
+    },
+    true
+  );
+  addEventListener(
+    "keyup",
+    (e) => {
+      if (retired || hotkey === "off" || e.key !== hotkey || !tapClean) return;
+      const now = Date.now();
+      if (now - tapDown > 350) return (lastTap = 0); // held down, not tapped
+      if (now - lastTap < 450) {
+        lastTap = 0;
+        if (bar && convKey) bar.isOpen() ? bar.close() : bar.open();
+      } else lastTap = now;
+    },
+    true
+  );
+  addEventListener("mousedown", () => (lastTap = 0), true);
 
   document.addEventListener(
     "keydown",

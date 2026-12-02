@@ -247,9 +247,13 @@
     const filters = el("div", "mb-filters");
     filters.setAttribute("role", "group");
     filters.setAttribute("aria-label", "Filter by colour");
+    const gearBtn = button("mb-close mb-gear", "⚙", "Settings: shortcut, sites");
+    gearBtn.setAttribute("aria-label", "Settings");
+    gearBtn.hidden = !(opts.actions && opts.actions.settings);
+    gearBtn.addEventListener("click", () => call("settings"));
     const closeBtn = button("mb-close", "▾", "Close (Esc)");
     closeBtn.setAttribute("aria-label", "Close notes list");
-    head.append(title, count, filters, closeBtn);
+    head.append(title, count, filters, gearBtn, closeBtn);
 
     const tools = el("div", "mb-tools");
     const tidyBtn = button("mb-tool", "Tidy up", "Line every bubble up neatly beside its line");

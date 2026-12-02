@@ -13,6 +13,14 @@ chrome.storage.local.get("enabled").then(({ enabled }) => {
   }
 });
 
+// Double-tap shortcut for the notes (Ctrl by default)
+// opened as its own tab (Settings): show it as a centred card
+if (window.innerWidth > 500) document.body.classList.add("page");
+chrome.storage.local.get("hotkey").then(({ hotkey }) => {
+  $("hotkey").value = hotkey || "Control";
+  $("hotkey").onchange = () => chrome.storage.local.set({ hotkey: $("hotkey").value });
+});
+
 // ChatGPT side chats: temporary (default) or saved in your history
 chrome.storage.local.get("saveGptHistory").then(({ saveGptHistory }) => {
   $("saveGptHistory").checked = !!saveGptHistory;

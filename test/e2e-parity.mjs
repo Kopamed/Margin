@@ -210,7 +210,25 @@ async function suite(name) {
     const n = await S(".mb-item").count();
     return n === 1 && /1 note/.test(await S(".mb-pill").textContent());
   });
+  await step("double-tapping Ctrl opens and closes the notes (Ctrl+C doesn't)", async () => {
+    await S(".mb-pill").click(); // close the tray first
+    await page.waitForTimeout(200);
+    await page.mouse.move(x, y);
+    await page.keyboard.press("Control+KeyC");
+    await page.keyboard.press("Control+KeyC");
+    await page.waitForTimeout(200);
+    const notByCopy = (await S(".mb-bar.mb-open").count()) === 0;
+    await page.keyboard.press("Control");
+    await page.keyboard.press("Control");
+    await page.waitForTimeout(300);
+    const opened = (await S(".mb-bar.mb-open").count()) === 1;
+    await page.keyboard.press("Control");
+    await page.keyboard.press("Control");
+    await page.waitForTimeout(300);
+    return notByCopy && opened && (await S(".mb-bar.mb-open").count()) === 0;
+  });
   await step("minimize hides it; the bar brings it back", async () => {
+    await S(".mb-pill").click(); // reopen, so the next line closes it like before
     await S(".mb-pill").click(); // close the tray
     await card.locator('[data-act="min"]').click();
     await page.waitForTimeout(300);
