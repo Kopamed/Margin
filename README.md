@@ -122,6 +122,7 @@ node test/e2e-claude-fallback.mjs  # claude.ai's API "breaks": answers must stil
 node test/e2e-projects.mjs   # side chats land in the right Claude / ChatGPT project
 node test/e2e-canvas.mjs     # drag, pin, colours, resize, notes bar, persistence, many-notes performance
 node test/e2e-bar.mjs        # the notes bar on its own
+node test/e2e-parity.mjs     # the same steps on claude.ai and chatgpt.com must behave the same
 node test/e2e.mjs --record   # records test/out/demo.webm
 npm run build                # builds dist/margin.zip and dist/margin-firefox.zip
 ```
