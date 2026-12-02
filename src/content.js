@@ -46,6 +46,14 @@
     },
     assistantMessages() {
       if (this._gen === domGen && this._msgs) return this._msgs;
+      // If the site marks its answers, trust only those. The structural guess is a
+      // fallback for when the markers disappear (it can swallow the sidebar otherwise).
+      const known = [...document.querySelectorAll(this.KNOWN)].filter((k) => !k.parentElement || !k.parentElement.closest(this.KNOWN));
+      if (known.length) {
+        this._msgs = known;
+        this._gen = domGen;
+        return known;
+      }
       const seen = new Set();
       const out = [];
       for (const el of document.body.querySelectorAll(LINE_SEL)) {
@@ -508,7 +516,7 @@
   }
 
   function explain(e) {
-    if (IS_GPT) return `${e.message || "ChatGPT didn't answer."} You can also ask in the main chat.`;
+    if (IS_GPT) return e.message || "ChatGPT didn't answer.";
     if (e.status === 401 || e.status === 403) return "You don't seem to be logged in to claude.ai in this tab.";
     if (e.status === 429) return "You've hit your Claude usage limit for now. Try again later, or ask in the main chat.";
     if (e.status >= 500) return "claude.ai had a hiccup. Try again in a moment.";
@@ -552,7 +560,7 @@
     const link = !IS_GPT && store.sideConvId ? `<a class="icon" href="/chat/${store.sideConvId}" target="_blank" title="Open the side chat on claude.ai">↗</a>` : "";
     card.innerHTML = `
       <div class="quote" title="Click to fold or unfold"><b>${esc(note.turns[0].q)}</b> · ${quoteHtml(note.quote)}</div>
-      <div class="body">${body}${note.error ? `<div class="err">${esc(note.error)} <button class="link" data-act="main">Ask in main chat</button></div>` : ""}</div>
+      <div class="body">${body}${note.error ? `<div class="err">${esc(note.error)} ${IS_GPT && window.MarginChatGPT.hasThread(note.id) ? `<button class="link" data-act="peek">Show me the hidden ChatGPT</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}</div>
       <div class="foot">
         <input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/>
         ${link}
@@ -579,6 +587,16 @@
       store.notes.forEach((n) => renderNote(n));
       schedule();
     };
+    const peekBtn = card.querySelector('[data-act="peek"]');
+    if (peekBtn) peekBtn.onclick = () => (peekBtn.textContent = window.MarginChatGPT.peek(note.id) ? "Hide it again" : "Show me the hidden ChatGPT");
+    const retry = card.querySelector('[data-act="retry"]');
+    if (retry)
+      retry.onclick = () => {
+        const t = note.turns[note.turns.length - 1];
+        t.a = "";
+        if (IS_GPT && note.turns.length === 1) window.MarginChatGPT.drop(note.id);
+        runTurn(note, note.turns.length === 1 ? note.firstPrompt : `${t.q}\n\n(Still about the same part. Keep it short.)`, note.lastUuid);
+      };
     const main = card.querySelector('[data-act="main"]');
     if (main) main.onclick = () => askInMainChat(note.quote, note.turns[note.turns.length - 1].q);
     const input = card.querySelector("input");

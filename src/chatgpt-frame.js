@@ -56,29 +56,71 @@
     }
 
     let busy = Promise.resolve();
-    async function ask(id, prompt) {
-      const box = await waitFor(composer, 20000);
-      if (!box) return post({ id, error: "ChatGPT didn't load in the background. Are you logged in?" });
-      const before = replies().length;
+    const userMsgs = () => document.querySelectorAll('[data-message-author-role="user"]').length;
+    const boxText = (b) => (b.tagName === "TEXTAREA" ? b.value : b.innerText || "").trim();
+    // Anything ChatGPT shows as an error or a blocking dialog, so we can say what's wrong.
+    const pageProblem = () => {
+      const sel = '[role="alert"], [class*="text-token-text-error"], [class*="error" i][class*="text" i], [role="dialog"] h2, [role="dialog"] p';
+      const t = [...document.querySelectorAll(sel)].map((e) => (e.innerText || "").trim()).filter(Boolean).join(" · ");
+      return t.slice(0, 200);
+    };
+    const fail = (id, step) => {
+      const seen = pageProblem();
+      post({ id, error: `ChatGPT got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}`, step });
+    };
+
+    async function typeInto(box, text) {
       box.focus();
       if (box.tagName === "TEXTAREA") {
-        box.value = prompt;
+        const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+        set.call(box, text);
         box.dispatchEvent(new Event("input", { bubbles: true }));
-      } else {
-        document.execCommand("selectAll", false);
-        document.execCommand("insertText", false, prompt);
+        return;
       }
+      // 1) the normal way editors receive typing
+      const sel = getSelection();
+      sel.selectAllChildren(box);
+      document.execCommand("insertText", false, text);
+      if (boxText(box)) return;
+      // 2) a paste, which ProseMirror-style editors always handle
+      const dt = new DataTransfer();
+      dt.setData("text/plain", text);
+      box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      await sleep(100);
+      if (boxText(box)) return;
+      // 3) last resort
+      box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
+    }
+
+    async function ask(id, prompt) {
+      const box = await waitFor(composer, 20000);
+      if (!box) return fail(id, "loading (is this browser logged in to ChatGPT?)");
+      const before = replies().length;
+      const usersBefore = userMsgs();
+      await typeInto(box, prompt);
+      if (!(await waitFor(() => boxText(box), 3000))) return fail(id, "typing your question");
       const btn = await waitFor(() => {
         const b = sendBtn();
-        return b && !b.disabled ? b : null;
-      }, 5000);
+        return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
+      }, 6000);
       if (btn) btn.click();
-      else box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-      box.blur();
+      else box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
       post({ id, sent: true });
+      box.blur();
+      if (!(await waitFor(() => userMsgs() > usersBefore || replies().length > before || !boxText(box), 10000)))
+        return fail(id, "sending your question");
 
-      const msg = await waitFor(() => replies()[before], 60000);
-      if (!msg) return post({ id, error: "ChatGPT didn't answer. You may have hit your usage limit." });
+      let problemSince = 0;
+      const msg = await waitFor(() => {
+        const r = replies()[before];
+        if (r) return r;
+        if (pageProblem()) {
+          problemSince = problemSince || Date.now();
+          if (Date.now() - problemSince > 8000) return "problem";
+        } else problemSince = 0;
+        return null;
+      }, 90000);
+      if (!msg || msg === "problem") return fail(id, "waiting for the answer");
       let last = "";
       let stableSince = Date.now();
       const end = Date.now() + 180000;
@@ -92,6 +134,7 @@
           post({ id, text });
         } else if (text && !stopBtn() && Date.now() - stableSince > 1200) break;
       }
+      if (!last) return fail(id, "reading the answer");
       post({ id, text: last, done: true });
     }
 
@@ -149,13 +192,7 @@
   // fresh=false means the frame already has this note's earlier turns.
   async function send({ key, prompt, onText }) {
     const f = frameFor(key);
-    try {
-      await f.ready;
-    } catch (e) {
-      f.frame.remove();
-      frames.delete(key);
-      throw e;
-    }
+    await f.ready; // on failure the frame stays, so "Show me" can reveal what went wrong
     const id = Math.random().toString(36).slice(2);
     // typing in the hidden frame borrows keyboard focus; hand it straight back
     const prev = document.activeElement;
@@ -170,6 +207,18 @@
     });
     return res;
   }
+  // Show the hidden chat for a bubble as a small window, to see (and fix) what it's stuck on.
+  function peek(key) {
+    const f = frames.get(key);
+    if (!f) return false;
+    const fr = f.frame;
+    const open = fr.dataset.peek === "1";
+    fr.dataset.peek = open ? "" : "1";
+    fr.style.cssText = open
+      ? "position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:0.01;border:0;pointer-events:none;z-index:-1;"
+      : "position:fixed;left:16px;bottom:16px;width:420px;height:560px;opacity:1;border:2px solid #c96442;border-radius:12px;pointer-events:auto;z-index:2147483001;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.35);";
+    return !open;
+  }
   const hasThread = (key) => frames.has(key);
   const drop = (key) => {
     const f = frames.get(key);
@@ -177,5 +226,5 @@
     frames.delete(key);
   };
 
-  window.MarginChatGPT = { send, hasThread, drop };
+  window.MarginChatGPT = { send, hasThread, drop, peek };
 })();
