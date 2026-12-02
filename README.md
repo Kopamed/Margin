@@ -41,7 +41,7 @@ Margin works like pen and paper instead:
 
 > Chrome Web Store listing coming soon. Until then it takes 30 seconds:
 
-1. [Download the latest `margin.zip`](../../releases/latest) and unzip it.
+1. [**Download margin.zip**](https://github.com/fakitson/margin/releases/latest/download/margin.zip) and unzip it.
 2. Open `chrome://extensions` and switch on **Developer mode** (top right).
 3. Click **Load unpacked** and pick the unzipped folder.
 4. Open any chat on [claude.ai](https://claude.ai) or [chatgpt.com](https://chatgpt.com), hover a line, tap **+**.
