@@ -12,6 +12,7 @@
   },
   "permissions": [
     "storage",
+    "unlimitedStorage",
     "alarms"
   ],
   "content_scripts": [

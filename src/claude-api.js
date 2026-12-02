@@ -177,7 +177,7 @@
         /* follow-ups will start a fresh branch instead */
       }
     }
-    return { text, assistantUuid };
+    return { text, assistantUuid, convId };
   }
 
   // The whole conversation as claude.ai stores it (the branch you're looking at),

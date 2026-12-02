@@ -272,7 +272,10 @@ const __marginMain = () => {
     const data = { sideConvId: s.sideConvId, sideProject: s.sideProject || null, notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
     try {
       if (key === convKey) lastSaved = stable(data);
-      if (data.notes.length || data.sideConvId) chrome.storage.local.set({ [storageKey(key)]: data }).catch(() => {});
+      if (data.notes.length || data.sideConvId)
+        chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
+          if (!isDeadContext(e)) toast("Couldn't save your notes. Use Copy all in ✎ Margin to keep a copy.", 8000);
+        });
       else chrome.storage.local.remove(storageKey(key)).catch(() => {});
     } catch {
       /* extension reloaded; ignore */
@@ -375,11 +378,19 @@ const __marginMain = () => {
 
   // ---------- anchors ----------
   const anchorCache = new Map(); // note id -> element
-  const anchorMiss = new Map(); // note id -> domGen when last not found
+  const anchorMiss = new Map(); // note id -> { gen, t } when last not found
+  let missTimer = 0;
   function findAnchor(note) {
     const cached = anchorCache.get(note.id);
     if (cached && cached.isConnected) return cached;
-    if (anchorMiss.get(note.id) === domGen) return null;
+    // A note whose line is gone (answer regenerated or edited) is looked for again at
+    // most once a second: while a reply streams, the page changes on every token.
+    const miss = anchorMiss.get(note.id);
+    if (miss && miss.gen === domGen) return null;
+    if (miss && performance.now() - miss.t < 1000) {
+      if (!missTimer) missTimer = setTimeout(() => ((missTimer = 0), schedule()), 1000);
+      return null;
+    }
     const msgs = site.assistantMessages();
     const tryMsg = (msg) => {
       const lines = linesOf(msg);
@@ -390,7 +401,7 @@ const __marginMain = () => {
     if (el) {
       anchorCache.set(note.id, el);
       anchorMiss.delete(note.id);
-    } else anchorMiss.set(note.id, domGen);
+    } else anchorMiss.set(note.id, { gen: domGen, t: performance.now() });
     return el || null;
   }
   const msgOfCache = new WeakMap();
@@ -670,10 +681,14 @@ const __marginMain = () => {
     const asst = site.assistantMessages();
     const items = [...asst.map((el) => ({ role: "assistant", el })), ...users.filter((u) => !asst.some((a) => a.contains(u) || u.contains(a))).map((el) => ({ role: "user", el }))];
     items.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    // text is read only when needed (it's the slow part, and claude.ai's own copy usually wins)
     return items.map(({ role, el }) => ({
       role,
       el,
-      text: role === "assistant" ? linesOf(el).map((l) => (l.matches("li") ? "- " : "") + lineText(l)).join("\n\n") : (el.innerText || el.textContent || "").trim(),
+      get text() {
+        if (this._t == null) this._t = role === "assistant" ? linesOf(el).map((l) => (l.matches("li") ? "- " : "") + lineText(l)).join("\n\n") : (el.innerText || el.textContent || "").trim();
+        return this._t;
+      },
     }));
   }
 
@@ -778,9 +793,14 @@ const __marginMain = () => {
     return `(Our main conversation has continued since I first asked. The new messages:)\n<new_messages>\n${transcriptMd(fresh, -1, 30000)}\n</new_messages>\n\n`;
   }
 
-  async function ensureSideConversation() {
+  // One side chat per main chat, even when two questions are asked at once.
+  function ensureSideConversation() {
     const st = store; // the chat that asked, even if you switch chats while this runs
-    if (st.sideConvId) return st.sideConvId;
+    if (st.sideConvId) return Promise.resolve(st.sideConvId);
+    if (!st.sidePromise) st.sidePromise = createSideConversation(st).finally(() => (st.sidePromise = null));
+    return st.sidePromise;
+  }
+  async function createSideConversation(st) {
     const key = convKey;
     const title = site.title();
     // the side chat goes into the same Project as the chat you're studying [margin:projects]
@@ -830,8 +850,12 @@ const __marginMain = () => {
   // claude.ai: use its private API (fast, streams, keeps a side chat). If that API
   // fails for a reason other than login or limits, ask through a background
   // claude.ai tab instead, the same way Margin always does on ChatGPT and Gemini.
-  let apiBroken = false;
-  const viaHelper = (note) => site.usesHelper || apiBroken || note.viaHelper;
+  // After claude.ai's API answers in a way Margin doesn't understand, questions go
+  // through a claude.ai tab for a few minutes; then the API is tried again.
+  let apiBrokenUntil = 0;
+  const viaHelper = (note) => site.usesHelper || Date.now() < apiBrokenUntil || note.viaHelper;
+  const transient = (e) => e && (e.status >= 500 || (!e.status && /failed to fetch|network|timeout|aborted|overloaded/i.test(String(e.message))));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ChatGPT: the "g-p-…" project in the address; claude.ai: the main chat's project; Gemini: none
   const helperProject = () =>
@@ -847,14 +871,16 @@ const __marginMain = () => {
   }
 
   async function askApi(note, follow, onText) {
-    const convId = await ensureSideConversation();
+    // a note's follow-ups continue in the side chat its first answer came from
+    const convId = (follow != null && note.lastUuid && note.convId) || (await ensureSideConversation());
     if (follow != null && note.lastUuid) {
       try {
         return await API.send({ convId, prompt: follow, parentUuid: note.lastUuid, onText });
       } catch (e) {
         if (e.status !== 404) throw e;
-        store.sideConvId = null; // the side chat was deleted: start over below with everything
+        if (store.sideConvId === convId) store.sideConvId = null; // the side chat was deleted: start over below with everything
         note.lastUuid = null;
+        note.convId = null;
       }
     }
     const ctx = await contextOf(note);
@@ -895,14 +921,27 @@ const __marginMain = () => {
         const res = await askHelper(note, follow, onText);
         turn.a = res.text || turn.a;
       } else {
-        try {
+        const viaApi = async () => {
           const res = await askApi(note, follow, onText);
           turn.a = res.text || turn.a;
           note.lastUuid = res.assistantUuid || note.lastUuid;
+          if (res.assistantUuid) note.convId = res.convId || note.convId || store.sideConvId;
           if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 0 });
+        };
+        try {
+          try {
+            await viaApi();
+          } catch (e) {
+            if (!transient(e)) throw e;
+            // claude.ai is busy or the network blinked: wait a moment and try once more
+            turn.a = "";
+            renderNote(note, true);
+            await sleep(1500);
+            await viaApi();
+          }
         } catch (e) {
-          if (e.status === 401 || e.status === 403 || e.status === 429 || isDeadContext(e)) throw e;
-          apiBroken = true;
+          if (e.status === 401 || e.status === 403 || e.status === 429 || isDeadContext(e) || transient(e)) throw e;
+          apiBrokenUntil = Date.now() + 5 * 60e3;
           note.viaHelper = true;
           turn.a = "";
           const res = await askHelper(note, follow, onText);
@@ -944,7 +983,7 @@ const __marginMain = () => {
     if (!e.status && e.message) return e.message;
     if (e.status === 401 || e.status === 403) return "You don't seem to be logged in to claude.ai in this tab.";
     if (e.status === 429) return "You've hit your Claude usage limit for now. Try again later, or ask in the main chat.";
-    if (e.status >= 500) return "claude.ai had a hiccup. Try again in a moment.";
+    if (transient(e)) return "Claude is busy right now. Try again in a moment.";
     return `Couldn't reach Claude (${e.message}). claude.ai may have changed something; please open an issue.`;
   }
 
@@ -1036,13 +1075,23 @@ const __marginMain = () => {
     card.classList.toggle("sized", !!note.h && note.state === "open");
     const turnsEl = card.querySelector(".turns");
     if (streamingOnly && turnsEl) {
-      const body = card.querySelector(".body");
-      const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
-      turnsEl.innerHTML = turnsHtml(note);
-      if (atEnd) body.scrollTop = body.scrollHeight;
-      barSoon();
+      // an answer arriving word by word: redraw only its own text, at most once a frame
+      if (rec.streamFrame) return;
+      rec.streamFrame = requestAnimationFrame(() => {
+        rec.streamFrame = 0;
+        if (!card.isConnected || live.get(note.id) !== rec) return;
+        const body = card.querySelector(".body");
+        const lastA = turnsEl.lastElementChild;
+        if (!body || !lastA || !lastA.classList.contains("a")) return;
+        const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+        const t = note.turns[note.turns.length - 1].a;
+        lastA.innerHTML = t ? renderMd(t) : '<span class="dots">Thinking</span>';
+        if (atEnd) body.scrollTop = body.scrollHeight;
+        barSoon();
+      });
       return;
     }
+    if (rec.streamFrame) rec.streamFrame = (cancelAnimationFrame(rec.streamFrame), 0);
     // keep whatever you were typing in the follow-up box
     const oldInput = card.querySelector(".foot input");
     const oldBody = card.querySelector(".body");
@@ -1055,7 +1104,7 @@ const __marginMain = () => {
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot" data-act="color" title="Colour"></button>
-        <div class="title" data-act="fold"><b>${esc(note.turns[0].q)}</b>${note.busy ? ' <span class="dots"></span>' : ""}</div>
+        <div class="title" data-act="fold"><b>${esc(note.turns[0].q)}</b></div>
         ${note.mode !== "dock" ? '<button class="hb" data-act="dock" title="Put it back next to its line">↺</button>' : ""}
         <button class="hb" data-act="expand" title="${note.expanded ? "Make it smaller" : "Make it bigger"}">${note.expanded ? "⤡" : "⤢"}</button>
         <button class="hb${note.mode === "pin" ? " on" : ""}" data-act="pin" title="${note.mode === "pin" ? "Unpin (it goes back to scrolling with the answer)" : "Pin to the screen: it stays put while you scroll"}">📌</button>
@@ -1223,6 +1272,7 @@ const __marginMain = () => {
     if (idx < 0) return;
     store.notes.splice(idx, 1);
     destroyRec(note.id);
+    contexts.delete(note.id);
     if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
     if (focusedId === note.id) focusedId = null;
     saveSoon();
@@ -1558,6 +1608,11 @@ const __marginMain = () => {
     mount();
     root.classList.toggle("dark", site.isDark());
     updateBarChrome();
+    // nothing on the page to place: skip the rest (this runs on every change while a reply streams)
+    if (!store.notes.length && !composer && !spacers.size && !(flashEl && flashEl._el)) {
+      if (wires._svg) wires.innerHTML = wires._svg = "";
+      return;
+    }
 
     const firstMsg = site.assistantMessages()[0];
     const vp = firstMsg ? scrollViewport(firstMsg) : { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
@@ -1939,6 +1994,7 @@ const __marginMain = () => {
     for (const id of [...live.keys()]) destroyRec(id);
     anchorCache.clear();
     anchorMiss.clear();
+    contexts.clear();
     spacers.forEach((sp) => sp.remove());
     spacers.clear();
     store = { sideConvId: null, notes: [] };
