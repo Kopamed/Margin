@@ -1,0 +1,27 @@
+# Builds margin.zip and publishes a GitHub release whenever a version tag (v*) is pushed.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check manifest version matches tag
+        run: |
+          v=$(jq -r .version manifest.json)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "manifest.json says $v but tag is $GITHUB_REF_NAME"; exit 1; }
+      - name: Build zip
+        run: zip -r margin.zip manifest.json rules.json src vendor icons LICENSE README.md -x '*.DS_Store'
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" margin.zip \
+            --title "Margin $GITHUB_REF_NAME" \
+            --notes "**Install:** download \`margin.zip\` below and unzip it. Open \`chrome://extensions\` (or \`edge://extensions\`), turn on Developer mode, click **Load unpacked** and pick the folder. Then open a chat on claude.ai or chatgpt.com, hover a line and tap **+**.
+
+          **Update:** unzip over the old folder, click ↻ on Margin in the extensions page, reload your chat tab."
