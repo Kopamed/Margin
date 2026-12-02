@@ -52,6 +52,7 @@ document.getElementById('send').onclick = () => {
 const qParam = new URLSearchParams(location.search).get('q');
 if (qParam) setTimeout(() => doSend(qParam), 400);
 function doSend(q) {
+  window.__lastQ = q;
   const box = document.getElementById('prompt-textarea'); box.textContent = '';
   addMsg('user', q.slice(0, 80));
   // like ChatGPT: a new saved chat (home page or a project's page) moves to its own address

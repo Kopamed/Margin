@@ -43,6 +43,7 @@ const sse = (text) => {
 };
 
 const calls = [];
+const bodies = []; // every completion request, to check what context was sent
 const t0 = Date.now();
 let demoEnd = 0;
 const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "margin-e2e-"));
@@ -71,8 +72,22 @@ await ctx.route("https://claude.ai/**", async (route) => {
     calls.push(`create:${body.name}`);
     return route.fulfill({ json: { uuid: body.uuid, name: body.name } });
   }
+  if (p.endsWith(`/chat_conversations/${CONV}`) && req.method() === "GET") {
+    // claude.ai's own copy of the main chat, including the text of an attached file
+    return route.fulfill({
+      json: {
+        uuid: CONV,
+        current_leaf_message_uuid: "m2",
+        chat_messages: [
+          { uuid: "m1", parent_message_uuid: "00000000-0000-4000-8000-000000000000", sender: "human", content: [{ type: "text", text: "Derive the tip deflection of a cantilever beam (length L, stiffness EI) with a point load P at the free end." }], attachments: [{ file_name: "hw4.pdf", extracted_content: "Problem 3: cantilever with tip load" }] },
+          { uuid: "m2", parent_message_uuid: "m1", sender: "assistant", content: [{ type: "text", text: "Setup: put the fixed support at x = 0 ... v(L) = -PL^3/(3EI)" }] },
+        ],
+      },
+    });
+  }
   if (/\/completion$/.test(p)) {
     const body = req.postDataJSON();
+    bodies.push(body);
     calls.push(`completion parent=${body.parent_message_uuid.slice(0, 8)}`);
     await new Promise((r) => setTimeout(r, 900));
     return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(answerFor(body.prompt)) });
@@ -156,7 +171,22 @@ await S('.chips button:has-text("Why?")').click();
 await S('.card .a:has-text("clamps")').waitFor();
 await page.waitForTimeout(700);
 
-// 3) follow-up on the first note
+const sent0 = bodies[0] || {};
+const doc0 = ((sent0.attachments || [])[0] || {}).extracted_content || "";
+ok(((sent0.attachments || [])[0] || {}).file_name === "conversation.md", "the whole conversation goes along as conversation.md");
+ok(/Derive the tip deflection/.test(doc0) && /THE ANSWER MY QUESTION IS ABOUT/.test(doc0) && /Problem 3: cantilever/.test(doc0), "it has your question, the marked answer and the text of files you attached");
+
+// 3) follow-up on the first note (meanwhile the main chat has moved on)
+if (!record)
+  await page.evaluate(() => {
+    const col = document.getElementById("answer").closest("[data-is-streaming]").parentElement;
+    const u = document.createElement("div");
+    u.setAttribute("data-margin-user", "");
+    u.textContent = "What about a distributed load w?";
+    const w = document.createElement("div");
+    w.innerHTML = '<div class="font-claude-response"><p>For a uniform load w the tip deflection is wL^4/(8EI).</p></div>';
+    col.append(u, w);
+  });
 const first = S(".card").first();
 await momentEq.evaluate((e) => e.scrollIntoView({ block: "center" }));
 await page.waitForTimeout(300);
@@ -165,6 +195,7 @@ await first.locator(".foot input").click();
 await page.keyboard.type("Explain more simply", { delay: record ? 40 : 0 });
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("bending stiffness")').waitFor();
+if (!record) ok(/<new_messages>[\s\S]*distributed load/.test((bodies[2] || {}).prompt || ""), "a follow-up also gets what was added to the main chat since");
 await page.waitForTimeout(900);
 await shot("4-notes");
 

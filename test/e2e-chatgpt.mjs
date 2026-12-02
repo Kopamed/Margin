@@ -75,6 +75,8 @@ ok((await S(".card a.icon").count()) === 0, "no link to a temporary chat (it isn
 const helper = ctx.pages().find((p) => p.url().includes("temporary-chat"));
 ok(!!helper && (await page.evaluate(() => document.visibilityState)) === "visible", "helper is a background tab; your chat tab stays in front");
 ok((await helper.evaluate(() => !!document.querySelector("margin-notes"))) === false, "no Margin UI inside the helper tab");
+const sentQ = await helper.evaluate(() => window.__lastQ || "");
+ok(/What is the Fourier series/.test(sentQ) && /THE ANSWER MY QUESTION IS ABOUT/.test(sentQ), "ChatGPT gets the whole conversation too, with the answer marked");
 ok((await page.locator('[data-message-author-role="user"]').count()) === 1, "main chat untouched");
 const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
 ok(focused !== "IFRAME", `keyboard focus came back to the page (${focused})`);

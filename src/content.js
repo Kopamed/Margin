@@ -242,7 +242,7 @@ const __marginMain = () => {
     clearTimeout(saveTimer);
     saveTimer = 0;
     if (!convKey) return;
-    const data = { sideConvId: store.sideConvId, sideProject: store.sideProject || null, notes: store.notes.map(({ busy, error, ...n }) => n) };
+    const data = { sideConvId: store.sideConvId, sideProject: store.sideProject || null, notes: store.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
     try {
       lastSaved = JSON.stringify(data);
       if (data.notes.length || data.sideConvId) chrome.storage.local.set({ [storageKey(convKey)]: data }).catch(() => {});
@@ -570,17 +570,126 @@ const __marginMain = () => {
     }
   }
 
-  // ---------- asking Claude (through your own claude.ai session) ----------
-  function contextFor(msg) {
-    const msgs = site.assistantMessages();
-    const idx = msgs.indexOf(msg);
-    const answer = linesOf(msg).map(lineText).join("\n");
-    // The human message right before this answer, if we can find it.
-    let question = "";
-    for (const u of site.userMessages()) {
-      if (u.compareDocumentPosition(msg) & Node.DOCUMENT_POSITION_FOLLOWING) question = norm(u.textContent);
+  // ---------- asking (through your own logged-in tab) ----------
+  // Every note knows the whole conversation: all your messages and all answers
+  // (on claude.ai straight from claude.ai, including the text of files you
+  // attached), with the answer you're asking about marked. Follow-ups also get
+  // whatever was added to the main chat since.
+  const INTRO = "I'm studying our conversation and have a question about ONE specific part of one of your answers.";
+  const RULES =
+    "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Use $...$ for math. No preamble and no recap.";
+  const MARK = "  ← THE ANSWER MY QUESTION IS ABOUT";
+  const CAP = IS_GPT ? 60000 : 120000; // characters of conversation sent along
+
+  function domTranscript() {
+    const users = site.userMessages().filter((u, _, all) => !host.contains(u) && !all.some((o) => o !== u && o.contains(u)));
+    const asst = site.assistantMessages();
+    const items = [...asst.map((el) => ({ role: "assistant", el })), ...users.filter((u) => !asst.some((a) => a.contains(u) || u.contains(a))).map((el) => ({ role: "user", el }))];
+    items.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    return items.map(({ role, el }) => ({
+      role,
+      el,
+      text: role === "assistant" ? linesOf(el).map((l) => (l.matches("li") ? "- " : "") + lineText(l)).join("\n\n") : (el.innerText || el.textContent || "").trim(),
+    }));
+  }
+
+  // The conversation as Markdown. Too long? Keep the start, the marked answer,
+  // and as much around it as fits.
+  function transcriptMd(msgs, mark, cap) {
+    const parts = msgs.map((m, i) => {
+      let t = `## ${m.role === "user" ? "Me" : "You"}${i === mark ? MARK : ""}\n\n${m.text}`;
+      for (const f of m.files || []) t += `\n\n[file I attached: ${f.name}]\n${f.text}`;
+      return t;
+    });
+    const total = parts.reduce((a, t) => a + t.length + 2, 0);
+    if (total <= cap) return parts.join("\n\n");
+    const cut = (t, n) => (t.length > n ? `${t.slice(0, n)}\n[…]` : t);
+    const keep = new Map();
+    let used = 0;
+    const take = (i, n) => {
+      if (i < 0 || i >= parts.length || keep.has(i)) return true;
+      const t = cut(parts[i], n);
+      if (used + t.length > cap) return false;
+      keep.set(i, t);
+      used += t.length + 2;
+      return true;
+    };
+    take(mark, cap * 0.45);
+    take(0, cap * 0.15);
+    for (let d = 1; d < parts.length; d++) {
+      const a = take(mark - d, cap * 0.2);
+      const b = take(mark + d, cap * 0.2);
+      if (!a && !b) break;
     }
-    return { idx, answer: answer.slice(0, 14000), question: question.slice(0, 3000) };
+    const out = [];
+    let gap = 0;
+    for (let i = 0; i < parts.length; i++) {
+      if (keep.has(i)) {
+        if (gap) out.push(`[… ${gap} message${gap > 1 ? "s" : ""} left out …]`);
+        gap = 0;
+        out.push(keep.get(i));
+      } else gap++;
+    }
+    if (gap) out.push(`[… ${gap} message${gap > 1 ? "s" : ""} left out …]`);
+    return out.join("\n\n");
+  }
+
+  const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+  async function conversationFor(msg) {
+    const dom = domTranscript();
+    let msgs = dom;
+    let mark = dom.findIndex((m) => m.el === msg);
+    if (!IS_GPT && API && API.transcript && convKey) {
+      try {
+        const api = await within(API.transcript(convKey), 5000);
+        const apiA = api.filter((m) => m.role === "assistant");
+        const domA = dom.filter((m) => m.role === "assistant").length;
+        const k = site.assistantMessages().indexOf(msg);
+        // the page may only show the latest messages; line the two up from the end
+        if (apiA.length && apiA.length >= domA && k >= 0) {
+          const target = apiA[apiA.length - domA + k];
+          if (target && target.text) {
+            msgs = api;
+            mark = api.indexOf(target);
+          }
+        }
+      } catch {
+        /* the page's own copy is good enough */
+      }
+    }
+    return { doc: transcriptMd(msgs, mark, CAP), domCount: dom.length };
+  }
+
+  // Context lives in memory only (it can be big); after a reload it's rebuilt from the page.
+  const contexts = new Map(); // note id -> { doc, inline, api }
+  function makeContext(note, doc) {
+    const part = `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`;
+    const q = `My question about that part: ${note.turns[0].q}`;
+    const c = {
+      doc,
+      inline: [INTRO, `<conversation>\n${doc}\n</conversation>`, part, q, RULES].join("\n\n"),
+      api: [INTRO, "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", part, q, RULES].join("\n\n"),
+    };
+    contexts.set(note.id, c);
+    return c;
+  }
+  async function contextOf(note) {
+    if (contexts.has(note.id)) return contexts.get(note.id);
+    const a = findAnchor(note);
+    const msg = a && msgOf(a);
+    if (msg && msg !== a) {
+      const { doc } = await conversationFor(msg);
+      return makeContext(note, doc);
+    }
+    return makeContext(note, `## You${MARK}\n\n${note.quote}`);
+  }
+  // What happened in the main chat since this note last looked.
+  function newSince(note) {
+    const dom = domTranscript();
+    if (!note.domCount || dom.length <= note.domCount) return "";
+    const fresh = dom.slice(note.domCount);
+    note.domCount = dom.length;
+    return `(Our main conversation has continued since I first asked. The new messages:)\n<new_messages>\n${transcriptMd(fresh, -1, 30000)}\n</new_messages>\n\n`;
   }
 
   async function ensureSideConversation() {
@@ -594,10 +703,9 @@ const __marginMain = () => {
   }
 
   async function ask(at, question, accent) {
-    const ctx = contextFor(at.msg);
     const note = {
       id: uid(),
-      msgIndex: ctx.idx,
+      msgIndex: site.assistantMessages().indexOf(at.msg),
       lineText: lineText(at.lineEl),
       quote: at.quote,
       color: accent,
@@ -610,25 +718,19 @@ const __marginMain = () => {
     anchorCache.set(note.id, at.lineEl);
     store.notes.push(note);
     focusedId = note.id;
-    const prompt = (note.firstPrompt = [
-      "I'm studying an answer you gave me and have a question about ONE specific part of it.",
-      ctx.question && `<my_original_question>\n${ctx.question}\n</my_original_question>`,
-      `<your_answer>\n${ctx.answer}\n</your_answer>`,
-      `<the_part_i_mean>\n${at.quote}\n</the_part_i_mean>`,
-      `My question about that part: ${question}`,
-      "Reply like a note in the margin: short and direct, at most about 120 words unless I ask for more, focused only on that part. Use $...$ for math. No preamble and no recap of the whole answer.",
-    ]
-      .filter(Boolean)
-      .join("\n\n"));
+    note.busy = true;
+    renderNote(note);
+    const { doc, domCount } = await conversationFor(at.msg);
+    note.domCount = domCount;
+    makeContext(note, doc);
     saveSoon();
-    await runTurn(note, prompt, null);
+    await runTurn(note);
   }
 
   async function followUp(note, question) {
     note.turns.push({ q: question, a: "" });
     if (note.state !== "open") note.state = "open";
-    const prompt = `${question}\n\n(Still about the same part. Keep it short.)`;
-    await runTurn(note, prompt, note.lastUuid);
+    await runTurn(note);
   }
 
   // claude.ai: use its private API (fast, streams, keeps a side chat). If that API
@@ -639,34 +741,50 @@ const __marginMain = () => {
 
   // ChatGPT: the "g-p-…" project in the address; claude.ai: the main chat's project
   const helperProject = () => (IS_GPT ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : store.sideProject && store.sideProject.uuid) || null;
-  async function askHelper(note, prompt, onText) {
-    // If the helper tab no longer holds this bubble's chat, it starts over with everything.
+  async function askHelper(note, follow, onText) {
+    const ctx = await contextOf(note);
+    // If the helper tab no longer holds this note's chat, it starts over with everything.
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
-    const fullPrompt = note.turns.length === 1 ? note.firstPrompt : `${note.firstPrompt || ""}\n\n${past}\n\nNow: ${prompt}`;
-    const project = helperProject();
-    const res = await window.MarginHelper.send({ key: note.id, prompt: note.turns.length === 1 ? note.firstPrompt : prompt, fullPrompt, onText, project: project || null });
+    const fullPrompt = follow == null ? ctx.inline : `${ctx.inline}\n\n${past}\n\nNow: ${follow}`;
+    const res = await window.MarginHelper.send({ key: note.id, prompt: follow == null ? ctx.inline : follow, fullPrompt, onText, project: helperProject() });
     if (res && res.chatUrl) note.chatUrl = res.chatUrl;
     return res;
   }
 
-  async function askApi(note, prompt, parentUuid, onText) {
+  async function askApi(note, follow, onText) {
+    const convId = await ensureSideConversation();
+    if (follow != null && note.lastUuid) {
+      try {
+        return await API.send({ convId, prompt: follow, parentUuid: note.lastUuid, onText });
+      } catch (e) {
+        if (e.status !== 404) throw e;
+        store.sideConvId = null; // the side chat was deleted: start over below with everything
+        note.lastUuid = null;
+      }
+    }
+    const ctx = await contextOf(note);
+    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
+    const tail = follow == null ? "" : `\n\n${past}\n\nNow: ${follow}`;
+    const id = store.sideConvId ? convId : await ensureSideConversation();
     try {
-      const convId = await ensureSideConversation();
-      return await API.send({ convId, prompt, parentUuid, onText });
+      // the conversation goes along as a file, like one you'd drop into claude.ai
+      return await API.send({ convId: id, prompt: ctx.api + tail, parentUuid: null, onText, attachments: [{ name: "conversation.md", text: ctx.doc }] });
     } catch (e) {
       if (e.status === 404 && store.sideConvId) {
-        // the side chat was deleted: start a new one and try once more
         store.sideConvId = null;
-        note.lastUuid = null;
-        const convId = await ensureSideConversation();
-        return API.send({ convId, prompt: note.turns.length === 1 ? prompt : note.firstPrompt + "\n\n" + prompt, parentUuid: null, onText });
+        return API.send({ convId: await ensureSideConversation(), prompt: ctx.inline + tail, parentUuid: null, onText });
+      }
+      if (e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 403 && e.status !== 429) {
+        // claude.ai didn't take the file: put the conversation in the message itself
+        return API.send({ convId: id, prompt: ctx.inline + tail, parentUuid: null, onText });
       }
       throw e;
     }
   }
 
-  async function runTurn(note, prompt, parentUuid) {
+  async function runTurn(note) {
     const turn = note.turns[note.turns.length - 1];
+    const first = note.turns.length === 1;
     note.busy = true;
     note.error = null;
     renderNote(note);
@@ -675,12 +793,13 @@ const __marginMain = () => {
       renderNote(note, true);
     };
     try {
+      const follow = first ? null : `${newSince(note)}${turn.q}\n\n(Still about the same part. As short as this question allows.)`;
       if (viaHelper(note)) {
-        const res = await askHelper(note, prompt, onText);
+        const res = await askHelper(note, follow, onText);
         turn.a = res.text || turn.a;
       } else {
         try {
-          const res = await askApi(note, prompt, parentUuid, onText);
+          const res = await askApi(note, follow, onText);
           turn.a = res.text || turn.a;
           note.lastUuid = res.assistantUuid || note.lastUuid;
           if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 0 });
@@ -689,7 +808,7 @@ const __marginMain = () => {
           apiBroken = true;
           note.viaHelper = true;
           turn.a = "";
-          const res = await askHelper(note, prompt, onText);
+          const res = await askHelper(note, follow, onText);
           turn.a = res.text || turn.a;
         }
       }
@@ -908,9 +1027,8 @@ const __marginMain = () => {
         return;
       case "retry": {
         if (note.busy) return;
-        const t = note.turns[note.turns.length - 1];
-        t.a = "";
-        runTurn(note, note.turns.length === 1 ? note.firstPrompt : `${t.q}\n\n(Still about the same part. Keep it short.)`, note.lastUuid);
+        note.turns[note.turns.length - 1].a = "";
+        runTurn(note);
         return;
       }
       case "main":

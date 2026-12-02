@@ -98,7 +98,9 @@
 
   // Streams one message into a conversation. onText(fullTextSoFar) is called as
   // tokens arrive. Resolves with { text, assistantUuid }.
-  async function send({ convId, prompt, parentUuid, onText, signal }) {
+  // attachments: text files sent along with the message, like a file you drop into claude.ai
+  // ([{ name, text }]); Claude reads them as part of the message.
+  async function send({ convId, prompt, parentUuid, onText, signal, attachments }) {
     const org = await getOrgId();
     const res = await fetch(`/api/organizations/${org}/chat_conversations/${convId}/completion`, {
       method: "POST",
@@ -110,7 +112,12 @@
         parent_message_uuid: parentUuid || ROOT_PARENT,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         locale: navigator.language || "en-US",
-        attachments: [],
+        attachments: (attachments || []).map((a) => ({
+          file_name: a.name,
+          file_type: "text/plain",
+          file_size: new Blob([a.text]).size,
+          extracted_content: a.text,
+        })),
         files: [],
         sync_sources: [],
         rendering_mode: "messages",
@@ -173,6 +180,28 @@
     return { text, assistantUuid };
   }
 
+  // The whole conversation as claude.ai stores it (the branch you're looking at),
+  // including the text of files you attached: [{ role, text, files: [{ name, text }] }].
+  async function transcript(uuid) {
+    const org = await getOrgId();
+    const conv = await fetch(`/api/organizations/${org}/chat_conversations/${uuid}?tree=True&rendering_mode=messages&render_all_tools=true`, { credentials: "include" }).then(json);
+    const all = conv.chat_messages || [];
+    const byId = new Map(all.map((m) => [m.uuid, m]));
+    let branch = [];
+    for (let m = byId.get(conv.current_leaf_message_uuid); m; m = byId.get(m.parent_message_uuid)) branch.push(m);
+    branch.reverse();
+    if (!branch.length) branch = [...all].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    const textOf = (m) =>
+      Array.isArray(m.content) && m.content.length
+        ? m.content.filter((c) => c && c.type === "text" && c.text).map((c) => c.text).join("\n\n")
+        : m.text || "";
+    return branch.map((m) => ({
+      role: m.sender === "assistant" ? "assistant" : "user",
+      text: textOf(m),
+      files: (m.attachments || []).filter((a) => a && a.extracted_content).map((a) => ({ name: a.file_name || "file", text: a.extracted_content })),
+    }));
+  }
+
   async function renameConversation(convId, name) {
     const org = await getOrgId();
     await fetch(`/api/organizations/${org}/chat_conversations/${convId}`, {
@@ -183,5 +212,5 @@
     }).catch(() => {});
   }
 
-  window.MarginClaude = { getOrgId, createConversation, getConversation, projectOf, send, renameConversation, ROOT_PARENT };
+  window.MarginClaude = { getOrgId, createConversation, getConversation, projectOf, transcript, send, renameConversation, ROOT_PARENT };
 })();

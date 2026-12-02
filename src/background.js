@@ -83,15 +83,18 @@ async function freshChat(st, url, originTab) {
   if (!ok || !ok.ok) throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
 }
 
-// A question has to fit in a link for ?q=: keep the start of the answer it's about, drop the rest.
+// A question has to fit in a link for ?q=: keep the answer it's about (marked in the
+// conversation) and drop the rest of the conversation.
 function fitForUrl(prompt, limit = 7000) {
   let p = String(prompt || "");
   const fits = (x) => encodeURIComponent(x).length <= limit;
-  const m = p.match(/<your_answer>\n([\s\S]*?)\n<\/your_answer>/);
+  const m = p.match(/<conversation>\n([\s\S]*?)\n<\/conversation>/);
   if (m && !fits(p)) {
-    let keep = m[1].length;
-    while (keep > 200 && !fits(p.replace(m[1], m[1].slice(0, keep) + " […]"))) keep = Math.floor(keep * 0.7);
-    p = p.replace(m[1], m[1].slice(0, keep) + " […]");
+    const marked = m[1].split(/\n(?=## )/).find((x) => x.includes("← THE ANSWER")) || m[1].slice(-4000);
+    let keep = marked.length;
+    const make = (n) => p.replace(m[1], `[… earlier messages left out …]\n\n${marked.slice(0, n)}${n < marked.length ? " […]" : ""}`);
+    while (keep > 200 && !fits(make(keep))) keep = Math.floor(keep * 0.7);
+    p = make(keep);
   }
   while (!fits(p) && p.length > 200) p = p.slice(0, Math.floor(p.length * 0.85));
   return p;
