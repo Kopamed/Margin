@@ -145,10 +145,10 @@ The e2e tests load the real extension, serve stand-in chat pages at `https://cla
 - [ ] Share notes and memory across all chats of one Project
 - [ ] Sync notes across devices
 
-PRs welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). If Margin saves you during exam season, a ⭐ helps other students find it, and so does telling your study group:
+PRs welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Thanks to [@Kopamed](https://github.com/Kopamed) for getting Margin working on ChatGPT's rebuilt page. What's new in each version: [CHANGELOG.md](CHANGELOG.md). If Margin saves you during exam season, a ⭐ helps other students find it, and so does telling your study group:
 
-[Share on X](https://twitter.com/intent/tweet?text=Double-click%20any%20line%20of%20a%20Claude%20or%20ChatGPT%20answer%20to%20ask%20about%20just%20that%20line.%20Free%20extension%20for%20studying%3A&url=https%3A%2F%2Fgithub.com%2Ffakitson%2Fmargin) · [Share on Reddit](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Ffakitson%2Fmargin&title=Margin%3A%20double-click%20a%20line%20of%20a%20Claude%2FChatGPT%20answer%20to%20ask%20about%20just%20that%20line)
+[Share on X](https://twitter.com/intent/tweet?text=Double-click%20any%20line%20of%20a%20Claude%2C%20ChatGPT%20or%20Gemini%20answer%20to%20ask%20about%20just%20that%20line.%20Free%20extension%20for%20studying%3A&url=https%3A%2F%2Fgithub.com%2Ffakitson%2Fmargin) · [Share on Reddit](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Ffakitson%2Fmargin&title=Margin%3A%20double-click%20a%20line%20of%20a%20Claude%2FChatGPT%20answer%20to%20ask%20about%20just%20that%20line)
 
 ## License
 
-MIT. Bundles [KaTeX](https://katex.org) (MIT). Not affiliated with Anthropic.
+MIT. Bundles [KaTeX](https://katex.org) (MIT). Not affiliated with Anthropic, OpenAI or Google.
