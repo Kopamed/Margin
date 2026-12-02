@@ -698,12 +698,14 @@ const __marginMain = () => {
     return out.join("\n\n");
   }
 
+  // Only classic claude.ai chats (/chat/<uuid>) can be read through claude.ai's chat API.
+  const isChatId = (k) => !!k && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k);
   const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
   async function conversationFor(msg) {
     const dom = domTranscript();
     let msgs = dom;
     let mark = dom.findIndex((m) => m.el === msg);
-    if (!IS_GPT && API && API.transcript && convKey) {
+    if (!IS_GPT && API && API.transcript && isChatId(convKey)) {
       try {
         const api = await within(API.transcript(convKey), 5000);
         const apiA = api.filter((m) => m.role === "assistant");
@@ -762,7 +764,7 @@ const __marginMain = () => {
     const key = convKey;
     const title = site.title();
     // the side chat goes into the same Project as the chat you're studying [margin:projects]
-    const project = key ? await API.projectOf(key) : null;
+    const project = isChatId(key) ? await API.projectOf(key).catch(() => null) : null;
     const id = await API.createConversation(`✎ Margin notes · ${title}`.slice(0, 120), { projectUuid: project && project.uuid });
     st.sideConvId = id;
     st.sideProject = project;
