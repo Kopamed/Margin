@@ -222,8 +222,15 @@ const __marginMain = () => {
     .then((r) => r.text())
     .then((css) => {
       const s = document.createElement("style");
-      s.textContent = css.replace(/@font-face\{[^}]*\}/g, ""); // fonts are registered on the page by the manifest
+      s.textContent = css.replace(/@font-face\{[^}]*\}/g, "");
       shadow.insertBefore(s, style);
+      // Fonts only work when declared on the page itself (not inside a shadow root).
+      const base = chrome.runtime.getURL("vendor/katex/fonts/");
+      const faces = (css.match(/@font-face\{[^}]*\}/g) || []).join("\n").replace(/url\([^)]*?fonts\//g, `url(${base}`);
+      const f = document.createElement("style");
+      f.id = "margin-katex-fonts";
+      f.textContent = faces;
+      if (!document.getElementById(f.id)) (document.head || document.documentElement).appendChild(f);
     })
     .catch(() => {});
   const root = h("div", "root");
@@ -232,7 +239,7 @@ const __marginMain = () => {
   wires.setAttribute("class", "wires");
   const hoverMark = h("div", "hover-mark");
   const tap = h("div", "tap", "+");
-  tap.title = "Ask about this line";
+  tap.title = "Ask about this line (Alt+Q)";
   const selChip = h("div", "sel-chip", "Ask about this ✦");
   const pill = h("div", "pill");
   clip.append(wires, hoverMark);
@@ -479,42 +486,77 @@ const __marginMain = () => {
     await runTurn(note, prompt, note.lastUuid);
   }
 
+  // claude.ai: use its private API (fast, streams, keeps a side chat). If that API
+  // fails for a reason other than login or limits, ask through a background
+  // claude.ai tab instead, the same way Margin always does on ChatGPT.
+  let apiBroken = false;
+  const viaHelper = (note) => IS_GPT || apiBroken || note.viaHelper;
+
+  async function askHelper(note, prompt, onText) {
+    // If the helper tab no longer holds this bubble's chat, it starts over with everything.
+    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
+    const fullPrompt = note.turns.length === 1 ? note.firstPrompt : `${note.firstPrompt || ""}\n\n${past}\n\nNow: ${prompt}`;
+    return window.MarginHelper.send({ key: note.id, prompt: note.turns.length === 1 ? note.firstPrompt : prompt, fullPrompt, onText });
+  }
+
+  async function askApi(note, prompt, parentUuid, onText) {
+    try {
+      const convId = await ensureSideConversation();
+      return await API.send({ convId, prompt, parentUuid, onText });
+    } catch (e) {
+      if (e.status === 404 && store.sideConvId) {
+        // the side chat was deleted: start a new one and try once more
+        store.sideConvId = null;
+        note.lastUuid = null;
+        const convId = await ensureSideConversation();
+        return API.send({ convId, prompt: note.turns.length === 1 ? prompt : note.firstPrompt + "\n\n" + prompt, parentUuid: null, onText });
+      }
+      throw e;
+    }
+  }
+
   async function runTurn(note, prompt, parentUuid) {
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
     note.error = null;
     renderNote(note);
+    const onText = (t) => {
+      turn.a = t;
+      renderNote(note, true);
+    };
     try {
-      const onText = (t) => {
-        turn.a = t;
-        renderNote(note, true);
-      };
-      if (IS_GPT) {
-        // If ChatGPT's helper tab no longer holds this bubble's chat, it starts over with everything.
-        const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
-        const fullPrompt = note.turns.length === 1 ? note.firstPrompt : `${note.firstPrompt || ""}\n\n${past}\n\nNow: ${prompt}`;
-        const res = await window.MarginChatGPT.send({ key: note.id, prompt, fullPrompt, onText });
+      if (viaHelper(note)) {
+        const res = await askHelper(note, prompt, onText);
         turn.a = res.text || turn.a;
       } else {
-        const convId = await ensureSideConversation();
-        const res = await API.send({ convId, prompt, parentUuid, onText });
-        turn.a = res.text || turn.a;
-        note.lastUuid = res.assistantUuid || note.lastUuid;
+        try {
+          const res = await askApi(note, prompt, parentUuid, onText);
+          turn.a = res.text || turn.a;
+          note.lastUuid = res.assistantUuid || note.lastUuid;
+          if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 0 });
+        } catch (e) {
+          if (e.status === 401 || e.status === 403 || e.status === 429 || isDeadContext(e)) throw e;
+          apiBroken = true;
+          note.viaHelper = true;
+          turn.a = "";
+          const res = await askHelper(note, prompt, onText);
+          turn.a = res.text || turn.a;
+        }
       }
     } catch (e) {
       note.error = explain(e);
-      if (e.status === 404 && store.sideConvId) {
-        store.sideConvId = null; // the side chat was deleted; make a new one next time
-        note.lastUuid = null;
-      }
     }
     note.busy = false;
     renderNote(note);
     save();
   }
 
+  const isDeadContext = (e) => /context invalidated|Extension context|Receiving end does not exist|background part isn't running/i.test(String(e && e.message));
+
   function explain(e) {
+    if (isDeadContext(e)) return "Margin was just updated or reloaded. Reload this tab (F5) and ask again.";
     if (IS_GPT) return e.message || "ChatGPT didn't answer.";
+    if (!e.status && e.message) return e.message;
     if (e.status === 401 || e.status === 403) return "You don't seem to be logged in to claude.ai in this tab.";
     if (e.status === 429) return "You've hit your Claude usage limit for now. Try again later, or ask in the main chat.";
     if (e.status >= 500) return "claude.ai had a hiccup. Try again in a moment.";
@@ -523,6 +565,7 @@ const __marginMain = () => {
 
   // ---------- notes ----------
   function renderNote(note, streamingOnly) {
+    if (!store.notes.includes(note)) return; // closed (an answer may still be arriving)
     let rec = live.get(note.id);
     if (!rec) {
       const card = h("div", "card");
@@ -558,7 +601,7 @@ const __marginMain = () => {
     const link = !IS_GPT && store.sideConvId ? `<a class="icon" href="/chat/${store.sideConvId}" target="_blank" title="Open the side chat on claude.ai">↗</a>` : "";
     card.innerHTML = `
       <div class="quote" title="Click to fold or unfold"><b>${esc(note.turns[0].q)}</b> · ${quoteHtml(note.quote)}</div>
-      <div class="body">${body}${note.error ? `<div class="err">${esc(note.error)} ${IS_GPT ? `<button class="link" data-act="peek">Show me the ChatGPT tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}</div>
+      <div class="body">${body}${note.error ? `<div class="err">${esc(note.error)} ${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}</div>
       <div class="foot">
         <input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/>
         ${link}
@@ -580,7 +623,7 @@ const __marginMain = () => {
       rec.card.remove();
       rec.pin.remove();
       live.delete(note.id);
-      if (IS_GPT) window.MarginChatGPT.forget(note.id);
+      if (viaHelper(note)) window.MarginHelper.forget(note.id);
       save();
       store.notes.forEach((n) => renderNote(n));
       schedule();
@@ -588,7 +631,7 @@ const __marginMain = () => {
     const peekBtn = card.querySelector('[data-act="peek"]');
     if (peekBtn)
       peekBtn.onclick = async () => {
-        if (!(await window.MarginChatGPT.show())) peekBtn.textContent = "(the ChatGPT tab was closed; Try again opens a new one)";
+        if (!(await window.MarginHelper.show())) peekBtn.textContent = "(the ChatGPT tab was closed; Try again opens a new one)";
       };
     const retry = card.querySelector('[data-act="retry"]');
     if (retry)
@@ -781,9 +824,31 @@ const __marginMain = () => {
     if (hidden) closeComposer();
     schedule();
   });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && composer) closeComposer();
-  });
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Escape" && composer) closeComposer();
+      // Alt+Q: ask about the selected text, or the line under the mouse
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyQ" && convKey && !hidden) {
+        const sel = getSelection();
+        const text = sel && norm(sel.toString());
+        if (text && sel.rangeCount) {
+          const start = sel.getRangeAt(0).startContainer;
+          const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
+          if (hit) {
+            e.preventDefault();
+            selChip.style.display = "none";
+            return openComposer(hit.el, hit.msg, text.slice(0, 600));
+          }
+        }
+        if (hoverLine) {
+          e.preventDefault();
+          openComposer(hoverLine.el, hoverLine.msg, lineText(hoverLine.el));
+        }
+      }
+    },
+    true
+  );
 
   // ---------- follow claude.ai's client-side navigation ----------
   async function onRoute() {

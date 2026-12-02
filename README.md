@@ -20,11 +20,11 @@ In a normal chat you scroll to the bottom, paste the line, explain which one you
 
 Margin works like pen and paper instead:
 
-- **Hover any line → tap `+` → ask.** Equations, list items, table rows, code blocks, anything.
+- **Hover any line → tap `+` (or press `Alt+Q`) → ask.** Equations, list items, table rows, code blocks, anything.
 - **Short answers, right where you asked.** They land as a note in the margin, wired to the exact line, not as a new wall of text at the bottom.
 - **Branch as much as you want.** Every line gets its own note, every note can take follow-ups. All your trains of thought stay visible on the same page.
 - **Close it or keep it.** A bubble is gone when you close it. Hit 📌 *Keep* and it stays on that line next time you open the chat.
-- **Select a few words** instead of a whole line, and an *Ask about this* chip appears.
+- **Select a few words** instead of a whole line, and an *Ask about this* chip appears (`Alt+Q` works here too).
 
 ## Zero setup
 
@@ -50,6 +50,8 @@ Updating: unzip the new version over the old folder, then hit ↻ on Margin in `
 
 Works in Chrome, Edge, Brave, Arc and other Chromium browsers.
 
+**Firefox (experimental):** download [`margin-firefox.zip`](https://github.com/fakitson/margin/releases/latest/download/margin-firefox.zip), open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and pick the zip. Then click the puzzle icon and allow Margin on claude.ai and chatgpt.com. (Temporary add-ons last until Firefox restarts, until Margin is on addons.mozilla.org.)
+
 ## Screenshots
 
 | Wide screen: notes in the margin | Laptop screen: notes open inline, like writing into the page |
@@ -74,8 +76,8 @@ your claude.ai tab
 ```
 
 - `src/content.js`: the UI (hover button, notes, wires, layout) and everything that knows about claude.ai's page.
-- `src/claude-api.js`: the only file that talks to claude.ai.
-- `src/chatgpt.js` + `src/background.js`: the ChatGPT helper. ChatGPT's private API needs browser challenge tokens, so Margin uses ChatGPT's own page in a background tab instead, exactly as if you typed there.
+- `src/claude-api.js`: the only file that talks to claude.ai's API. If that API ever stops working, Margin automatically asks in a background claude.ai tab instead, so answers keep coming.
+- `src/helper.js` + `src/background.js`: the helper tab. ChatGPT's private API needs browser challenge tokens, so on ChatGPT Margin always uses ChatGPT's own page in a background tab, exactly as if you typed there (and on Claude only as a fallback).
 - If Margin can't find the answers on a page (sites change their markup), the pill in the corner says so; click it to copy a debug report (page structure only, never your chat text) and paste it in an issue.
 - `src/ui-css.js`: styles, isolated in a shadow root so they never clash with claude.ai.
 
@@ -94,15 +96,16 @@ git clone https://github.com/fakitson/margin && cd margin
 # load the folder as an unpacked extension, then edit and hit reload in chrome://extensions
 node test/e2e.mjs            # end-to-end test in real Chromium against a mock claude.ai (needs Playwright)
 node test/e2e-chatgpt.mjs    # same for a mock chatgpt.com
-node test/e2e.mjs --record   # same, and records test/out/demo.webm
-npm run zip                  # builds margin.zip for a release
+node test/e2e-claude-fallback.mjs  # claude.ai's API "breaks": answers must still arrive via a helper tab
+node test/e2e.mjs --record   # records test/out/demo.webm
+npm run build                # builds dist/margin.zip and dist/margin-firefox.zip
 ```
 
 The e2e tests load the real extension, serve stand-in chat pages at `https://claude.ai` and `https://chatgpt.com` and fake the replies, so they never touch a real account.
 
 ### Roadmap
 
-- [ ] Chrome Web Store + Firefox listing
+- [ ] Chrome Web Store + addons.mozilla.org listing
 - [ ] Projects: share notes and memory across all chats of one course or problem set
 - [ ] Export a chat with its notes to Markdown / PDF
 - [ ] Drag notes around freely, canvas style

@@ -152,6 +152,8 @@ await page.waitForTimeout(700);
 
 // 3) follow-up on the first note
 const first = S(".card").first();
+await momentEq.evaluate((e) => e.scrollIntoView({ block: "center" }));
+await page.waitForTimeout(300);
 await glide(first.locator(".foot input"));
 await first.locator(".foot input").click();
 await page.keyboard.type("Explain more simply", { delay: record ? 40 : 0 });

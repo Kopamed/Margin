@@ -28,12 +28,12 @@
   <div class="side"><b>Study chats</b><div class="on">Cantilever beam deflection</div><div>Fourier series HW 4</div><div>Thermo cycle efficiency</div></div>
   <div class="main">
     <div class="scroll">
-      <div class="col">
+      <div class="col" id="col">
         <div data-margin-user>Derive the tip deflection of a cantilever beam (length L, stiffness EI) with a point load P at the free end.</div>
         <div data-is-streaming="false"><div class="font-claude-response" id="answer"></div></div>
       </div>
     </div>
-    <div class="composer"><div class="ProseMirror" contenteditable="true"></div></div>
+    <div class="composer"><div class="ProseMirror" contenteditable="true"></div><div style="text-align:center"><button aria-label="Send message" id="send">Send</button></div></div>
   </div>
 </div>
 <script>
@@ -62,7 +62,19 @@ for (const [t, s] of md) {
   if (t === 'd') { const d = document.createElement('div'); d.innerHTML = katex.renderToString(s, { displayMode: true, throwOnError: false }); el.appendChild(d.firstChild); }
   else { const n = document.createElement(t); n.innerHTML = inl(s); el.appendChild(n); }
 }
-history.replaceState(null, '', '/chat/11111111-2222-4333-8444-555555555555');
+// A fresh chat (as in Margin's helper tab) starts empty.
+if (location.pathname.startsWith('/new')) document.getElementById('col').innerHTML = '';
+else history.replaceState(null, '', '/chat/11111111-2222-4333-8444-555555555555');
+// fake model for the composer: answers with a short streamed reply
+document.getElementById('send').onclick = () => {
+  const box = document.querySelector('.ProseMirror'); const q = box.textContent; box.textContent = '';
+  const col = document.getElementById('col');
+  const u = document.createElement('div'); u.setAttribute('data-margin-user', ''); u.textContent = q.slice(0, 60); col.appendChild(u);
+  const w = document.createElement('div'); w.setAttribute('data-is-streaming', 'true');
+  const a = document.createElement('div'); a.className = 'font-claude-response'; w.appendChild(a); col.appendChild(w);
+  const full = inl('<p>Via the helper tab: the minus sign is the <strong>sign convention</strong> for hogging moments, $M < 0$.</p>');
+  let i = 0; const t = setInterval(() => { i += 200; a.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { a.innerHTML = full; clearInterval(t); w.setAttribute('data-is-streaming', 'false'); } }, 80);
+};
 </script>
 </body>
 </html>

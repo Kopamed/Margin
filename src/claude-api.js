@@ -8,6 +8,9 @@
 
 (() => {
   const ROOT_PARENT = "00000000-0000-4000-8000-000000000000";
+  // Firefox runs content-script fetches as the extension; content.fetch runs them as the page (with your login).
+  // eslint-disable-next-line no-undef
+  const fetch = typeof content !== "undefined" && content && content.fetch ? content.fetch.bind(content) : window.fetch.bind(window);
   let orgPromise = null;
 
   async function json(res) {

@@ -2,3 +2,4 @@ test/out/
 margin.zip
 node_modules/
 .DS_Store
+dist/

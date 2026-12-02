@@ -1,20 +1,42 @@
-// Margin on chatgpt.com. ChatGPT has no usable private API (it needs browser
-// challenge tokens), so Margin asks in a real ChatGPT helper tab, opened as a
-// *temporary chat* with your own login (nothing saved to your history). This
-// file is both sides: the helper tab types the question like you would and
-// reads the reply; the page you're reading sends questions and gets answers.
+// Margin's helper tab, used on both sites.
+// ChatGPT has no usable private API (it needs browser challenge tokens), and
+// claude.ai's private API can change, so Margin can also ask the way you would:
+// in a real background tab of the same site, with your own login. On ChatGPT
+// that's a *temporary chat* (not saved to your history). This file is both
+// sides: the helper tab types the question and reads the reply; the page you're
+// reading sends questions and gets answers.
 (() => {
   if (window !== window.top) return;
+  const IS_GPT = /chatgpt\.com$/.test(location.hostname);
+  const SITE = IS_GPT
+    ? {
+        composer: '#prompt-textarea, div[contenteditable="true"], textarea',
+        send: 'button[data-testid="send-button"], #composer-submit-button, button[aria-label*="Send" i]',
+        stop: 'button[data-testid="stop-button"], button[aria-label*="Stop" i]',
+        replies: '[data-message-author-role="assistant"]',
+        users: '[data-message-author-role="user"]',
+        body: ".markdown",
+      }
+    : {
+        composer: 'div.ProseMirror[contenteditable="true"], [contenteditable="true"][role="textbox"], [contenteditable="true"], textarea',
+        send: 'button[aria-label*="Send" i], button[type="submit"]',
+        stop: 'button[aria-label*="Stop" i], [data-is-streaming="true"]',
+        replies: ".font-claude-response, .font-claude-message, [data-testid='assistant-message'], [data-margin-assistant]",
+        users: '[data-testid="user-message"], .font-user-message, [data-margin-user]',
+        body: ".standard-markdown, .progressive-markdown",
+      };
+  const NAME = IS_GPT ? "ChatGPT" : "Claude";
   const role = chrome.runtime.sendMessage({ type: "gpt-role" }).then((r) => !!(r && r.worker)).catch(() => false);
   window.__marginRole = role; // content.js waits for this and stays out of the helper tab
 
   // ---------------- in the helper tab ----------------
   function startWorker() {
     const $ = (s) => document.querySelector(s);
-    const composer = () => $("#prompt-textarea") || $('div[contenteditable="true"]') || $("textarea");
-    const sendBtn = () => $('button[data-testid="send-button"]') || $("#composer-submit-button") || $('button[aria-label*="Send" i]');
-    const stopBtn = () => $('button[data-testid="stop-button"]') || $('button[aria-label*="Stop" i]');
-    const replies = () => [...document.querySelectorAll('[data-message-author-role="assistant"]')];
+    const first = (list) => list.split(/,(?![^\[]*\])/).map((x) => $(x.trim())).find(Boolean) || null;
+    const composer = () => first(SITE.composer);
+    const sendBtn = () => first(SITE.send);
+    const stopBtn = () => first(SITE.stop);
+    const replies = () => [...document.querySelectorAll(SITE.replies)].filter((r, _, all) => !all.some((o) => o !== r && o.contains(r)));
     const post = (m) => chrome.runtime.sendMessage({ type: "gpt-progress", ...m, reqId: m.id }).catch(() => {});
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -56,9 +78,9 @@
     }
 
     let busy = Promise.resolve();
-    const userMsgs = () => document.querySelectorAll('[data-message-author-role="user"]').length;
+    const userMsgs = () => document.querySelectorAll(SITE.users).length;
     const boxText = (b) => (b.tagName === "TEXTAREA" ? b.value : b.innerText || "").trim();
-    // Anything ChatGPT shows as an error or a blocking dialog, so we can say what's wrong.
+    // Anything the site shows as an error or a blocking dialog, so we can say what's wrong.
     const pageProblem = () => {
       const sel = '[role="alert"], [class*="text-token-text-error"], [class*="error" i][class*="text" i], [role="dialog"] h2, [role="dialog"] p';
       const t = [...document.querySelectorAll(sel)].map((e) => (e.innerText || "").trim()).filter(Boolean).join(" · ");
@@ -66,7 +88,7 @@
     };
     const fail = (id, step) => {
       const seen = pageProblem();
-      post({ id, error: `ChatGPT got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}`, step });
+      post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}`, step });
     };
 
     async function typeInto(box, text) {
@@ -94,7 +116,7 @@
 
     async function ask(id, prompt) {
       const box = await waitFor(composer, 20000);
-      if (!box) return fail(id, "loading (is this browser logged in to ChatGPT?)");
+      if (!box) return fail(id, `loading (is this browser logged in to ${NAME}?)`);
       const before = replies().length;
       const usersBefore = userMsgs();
       await typeInto(box, prompt);
@@ -126,7 +148,7 @@
       const end = Date.now() + 180000;
       while (Date.now() < end) {
         await sleep(250);
-        const body = msg.querySelector(".markdown") || msg;
+        const body = msg.querySelector(SITE.body) || msg;
         const text = toMd(body);
         if (text !== last) {
           last = text;
@@ -173,12 +195,12 @@
         waiting.delete(reqId);
         reject(new Error("Margin's background part isn't running. Reload the extension and this tab."));
       });
-      setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error("ChatGPT took too long."))), 300000);
+      setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error(`${NAME} took too long.`))), 300000);
     });
   }
   const show = () => chrome.runtime.sendMessage({ type: "gpt-show" }).then((r) => !!(r && r.shown)).catch(() => false);
   const forget = (key) => chrome.runtime.sendMessage({ type: "gpt-forget", key }).catch(() => {});
 
-  window.MarginChatGPT = { send, show, forget };
+  window.MarginHelper = { send, show, forget };
   role.then((isWorker) => isWorker && startWorker());
 })();
