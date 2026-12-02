@@ -197,6 +197,21 @@ async function suite(name) {
     await card.locator('[data-act="dock"]').click().catch(() => {});
     return Math.abs(y1 - y2) <= 1;
   });
+  await step("the line with a note is tinted in the note's colour; clicking it brings the note back", async () => {
+    const tinted = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires rect")].some((r) => +r.getAttribute("width") > 50 && r.getAttribute("fill") === "#5b5bd6"));
+    await card.locator(".title").click(); // fold it
+    await page.waitForTimeout(200);
+    [x, y] = await center(line);
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(300);
+    return tinted && !(await card.evaluate((c) => c.classList.contains("folded")));
+  });
+  await step("selected text in an answer turns Margin's colour", async () =>
+    page.evaluate((sel) => {
+      const p = document.querySelector(sel + " p");
+      return !!p.closest("[data-margin-answer]") && /201, 100, 66/.test(getComputedStyle(p, "::selection").backgroundColor);
+    }, site.answer)
+  );
   await step("clicking the title folds and unfolds", async () => {
     await card.locator(".title").click();
     await page.waitForTimeout(200);

@@ -48,6 +48,11 @@ const __marginMain = () => {
     },
     assistantMessages() {
       if (this._gen === domGen && this._msgs) return this._msgs;
+      const msgs = this._find();
+      for (const m of msgs) if (!m.hasAttribute("data-margin-answer")) m.setAttribute("data-margin-answer", "");
+      return msgs;
+    },
+    _find() {
       // If the site marks its answers, trust only those. The structural guess is a
       // fallback for when the markers disappear (it can swallow the sidebar otherwise).
       const known = [...document.querySelectorAll(this.KNOWN)].filter((k) => !k.parentElement || !k.parentElement.closest(this.KNOWN));
@@ -291,6 +296,13 @@ const __marginMain = () => {
   [selChip, hoverMark].forEach((e) => (e.style.display = "none"));
   const mount = () => {
     if (!host.isConnected) document.documentElement.appendChild(host);
+    if (!document.getElementById("margin-page-style")) {
+      // text you select in an answer turns Margin's colour, so you see what you'll ask about
+      const st = document.createElement("style");
+      st.id = "margin-page-style";
+      st.textContent = `[data-margin-answer] ::selection, [data-margin-answer]::selection { background: rgba(201, 100, 66, .30) !important; color: inherit !important; }`;
+      (document.head || document.documentElement).appendChild(st);
+    }
   };
   mount();
 
@@ -462,6 +474,32 @@ const __marginMain = () => {
       openComposer(hit.el, hit.msg, lineText(hit.el));
       hintUses++;
       chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
+    },
+    true
+  );
+
+  // Click a line that has a note: its note comes forward (and opens if folded away).
+  window.addEventListener(
+    "click",
+    (e) => {
+      if (retired || !convKey || hidden || e.detail !== 1 || e.composedPath().includes(host)) return;
+      if (norm(String(getSelection())).length > 1) return; // you were selecting text
+      const hit = lineAt(e.target);
+      if (!hit) return;
+      const mine = store.notes.filter((n) => anchorCache.get(n.id) === hit.el);
+      if (!mine.length) return;
+      const note = mine[(mine.findIndex((n) => n.id === focusedId) + 1) % mine.length]; // several notes on one line: each click brings the next
+      if (note.state !== "open") note.state = "open";
+      focusedId = note.id;
+      renderNote(note);
+      const rec = live.get(note.id);
+      if (rec) {
+        front(rec);
+        rec.card.classList.remove("flash");
+        void rec.card.offsetWidth;
+        rec.card.classList.add("flash");
+      }
+      saveSoon();
     },
     true
   );
@@ -972,6 +1010,7 @@ const __marginMain = () => {
     if (focusedId === note.id) return;
     focusedId = note.id;
     barSoon();
+    schedule();
   }
 
   function onCardClick(e, note, rec) {
@@ -1409,7 +1448,9 @@ const __marginMain = () => {
         it.mr = colRect(el);
         it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
         // a coloured tick in front of each line that has a note
-        if (it.onScreen) svg += `<rect x="${it.mr.left - 12}" y="${it.r.top}" width="3" height="${it.r.height}" rx="1.5" fill="${note.color}" opacity=".55"/>`;
+        // the line itself is softly tinted in the note's colour (stronger for the note you're on)
+        if (it.onScreen)
+          svg += `<rect x="${it.r.left - 6}" y="${it.r.top - 2}" width="${it.r.width + 12}" height="${it.r.height + 4}" rx="6" fill="${note.color}" opacity="${note.id === focusedId ? 0.17 : 0.09}"/><rect x="${it.mr.left - 12}" y="${it.r.top}" width="3" height="${it.r.height}" rx="1.5" fill="${note.color}" opacity=".55"/>`;
       }
       if (note.state === "min") {
         show(rec.card, false);
@@ -1423,6 +1464,7 @@ const __marginMain = () => {
       else {
         const el = composer.lineEl;
         const r = el.getBoundingClientRect();
+        svg += `<rect x="${r.left - 6}" y="${r.top - 2}" width="${r.width + 12}" height="${r.height + 4}" rx="6" fill="${composer.accent}" opacity=".16"/>`;
         docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: colRect(el), note: { color: composer.accent, state: "open" } });
       }
     }
