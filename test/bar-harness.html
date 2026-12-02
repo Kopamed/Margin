@@ -1,0 +1,64 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Margin notes bar - test harness</title>
+<style>
+  /* A plain stand-in page so the bar can be tested and looked at on its own. */
+  html, body { margin: 0; background: #faf9f5; color: #29261b; font: 16px/1.65 Georgia, "Times New Roman", serif; }
+  body.dark { background: #262624; color: #e8e4da; }
+  .col { max-width: 680px; margin: 0 auto; padding: 28px 24px 160px; }
+  .col p { margin: 10px 0; }
+</style>
+<script src="../src/ui-css.js"></script>
+<script src="../src/notes-bar.js"></script>
+</head>
+<body>
+<div class="col" id="col"></div>
+<script>
+// Fake chat text behind the bar, just for realistic screenshots.
+const col = document.getElementById("col");
+for (let i = 0; i < 14; i++) {
+  const p = document.createElement("p");
+  p.textContent = "The bending moment at a cut a distance x from the wall follows from the free body to the right of the cut. Integrating the curvature twice gives the deflection, and the boundary conditions at the clamped end fix both constants.";
+  col.appendChild(p);
+}
+
+// The overlay, set up the same way content.js does it.
+const host = document.createElement("margin-notes");
+const shadow = host.attachShadow({ mode: "open" });
+const style = document.createElement("style");
+style.textContent = (window.MarginCSS || "") + "\n" + window.MarginBar.css;
+shadow.appendChild(style);
+const root = document.createElement("div");
+root.className = "root";
+shadow.appendChild(root);
+document.documentElement.appendChild(host);
+
+// Fake notes and spies on every action.
+window.notes = [];
+window.calls = [];
+window.getNotesCalls = 0;
+const find = (id) => window.notes.find((n) => n.id === id);
+window.actions = {
+  jump(id) { calls.push(["jump", id]); window.notes.forEach((n) => (n.focused = n.id === id)); bar.update(); },
+  toggleHidden(id) { calls.push(["toggleHidden", id]); const n = find(id); if (n) n.hidden = !n.hidden; bar.update(); },
+  remove(id) { calls.push(["remove", id]); window.notes = window.notes.filter((n) => n.id !== id); bar.update(); },
+  tidy() { calls.push(["tidy"]); },
+  foldAll() { calls.push(["foldAll"]); },
+  setAllHidden(v) { calls.push(["setAllHidden", v]); },
+  exportMarkdown() { calls.push(["exportMarkdown"]); return window.notes.map((n) => `> ${n.quote}\n\n**Q:** ${n.title}`).join("\n\n---\n\n"); },
+};
+window.bar = window.MarginBar.create({
+  mount: root,
+  getNotes: () => { window.getNotesCalls++; return window.notes; },
+  actions: window.actions,
+  label: "Claude",
+});
+window.setNotes = (list) => { window.notes = list; bar.update(); };
+window.setDark = (on) => { root.classList.toggle("dark", on); document.body.classList.toggle("dark", on); };
+window.shadowRootEl = shadow;
+</script>
+</body>
+</html>
