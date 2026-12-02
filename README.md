@@ -34,6 +34,8 @@ Margin works like pen and paper instead:
 - **Short answers, right where you asked.** They land as a note in the margin, wired to the exact line, not as a new wall of text at the bottom.
 - **Branch as much as you want.** Every line gets its own note, every note can take follow-ups. All your trains of thought stay visible on the same page.
 - **One-click follow-ups:** *Simpler*, *More detail*, *Give an example*, or type your own.
+- **Choose how much detail.** A small Brief · Normal · Deep slider sits in the question box and on every note, so the next answer is as short or as thorough as you want.
+- **See which model answered.** Each note shows it (for example *Haiku 5.5 · Brief*). On Claude you can pick the model for notes in Settings: Haiku for the fastest answers, Opus for the deepest.
 - **A notebook, not a chat log.** Notes are sticky notes you can arrange:
   - **drag** a note anywhere by its title; it stays tied to its line and scrolls with it,
   - **📌 pin** one to the screen so it stays in view while you scroll the answer,
@@ -69,7 +71,7 @@ Margin works like pen and paper instead:
 
 Updating: Margin tells you when a new version is out (a small **update** badge on the notes bar and in the toolbar popup). Unzip the new version over the old folder, hit ↻ on Margin in `chrome://extensions` and reload your chat tab.
 
-**Settings** (the toolbar button, or ⚙ in the notes list): Margin on/off per site, the double-tap shortcut (double-tap **Ctrl** opens your notes; pick Alt, Shift, ⌘ or off), and whether ChatGPT side chats are saved. There's also a *Report a problem* link.
+**Settings** (the toolbar button, or ⚙ in the notes list): Margin on/off per site, the double-tap shortcut (double-tap **Ctrl** opens your notes; pick Alt, Shift, ⌘ or off), how detailed new notes start, which Claude model answers notes, colour-coding, and whether ChatGPT side chats are saved. There's also a *Report a problem* link.
 
 Works in Chrome, Edge, Brave, Arc and other Chromium browsers.
 

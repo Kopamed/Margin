@@ -81,7 +81,11 @@ async function suite(name) {
   const site = SITES[name];
   const results = [];
   const check = (cond, label) => results.push([label, !!cond]);
+  // a fresh install opens a welcome tab: close it so the test page is the one in front
+  await new Promise((r) => setTimeout(r, 800));
+  for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
   const page = await ctx.newPage();
+  await page.bringToFront();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(site.url);

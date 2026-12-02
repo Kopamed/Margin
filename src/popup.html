@@ -70,6 +70,23 @@
   </section>
   <section>
     <h2>Notes</h2>
+    <label class="sel">Answer length
+      <select id="length">
+        <option value="0">Brief</option>
+        <option value="1">Normal</option>
+        <option value="2">Deep</option>
+      </select>
+    </label>
+    <small class="hint">Where a new note starts. Each note has its own little slider too.</small>
+    <label class="sel">Claude model
+      <select id="model">
+        <option value="">Same as claude.ai</option>
+        <option value="claude-haiku-5-5">Haiku (fastest)</option>
+        <option value="claude-sonnet-5-5">Sonnet</option>
+        <option value="claude-opus-5-5">Opus (deepest)</option>
+      </select>
+    </label>
+    <small class="hint">Only for notes on claude.ai. Each note shows which model answered.</small>
     <label>Colour-code notes <input type="checkbox" id="colors"></label>
     <small class="hint">Click a note's dot to give it a colour, e.g. red for "still confused", green for "got it".</small>
   </section>

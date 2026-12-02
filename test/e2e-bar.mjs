@@ -199,12 +199,12 @@ await page.mouse.move(10, 10);
 // ---- dark ----
 await page.evaluate(() => window.setDark(true));
 const darkBg = await tray.evaluate((e) => getComputedStyle(e).backgroundColor);
-ok(darkBg === "rgb(48, 47, 43)", `dark: tray uses the dark paper colour (${darkBg})`);
+ok(darkBg === "rgba(42, 41, 39, 0.95)", `dark: tray uses the dark glass colour (${darkBg})`);
 await page.locator('.mb-item[data-id="n2"]').hover();
 await page.waitForTimeout(250);
 await page.screenshot({ path: path.join(out, "bar-dark.png") });
 await page.evaluate(() => window.setDark(false));
-ok((await tray.evaluate((e) => getComputedStyle(e).backgroundColor)) === "rgb(255, 254, 249)", "light: tray uses the light paper colour");
+ok((await tray.evaluate((e) => getComputedStyle(e).backgroundColor)) === "rgba(255, 254, 251, 0.94)", "light: tray uses the light glass colour");
 
 // ---- 200 notes: cheap updates, list scrolls ----
 const many = Array.from({ length: 200 }, (_, i) => ({

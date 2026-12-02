@@ -636,25 +636,29 @@ const __marginMain = () => {
     const accent = nextColor();
     const card = h("div", "card composer");
     card.style.setProperty("--accent", accent);
+    let len = defaultLen;
     card.innerHTML = `
-      <div class="quote"><b>On:</b> ${quoteHtml(quote)}</div>
+      <button class="x" data-act="cancel" title="Close (or just click anywhere else)">✕</button>
+      <div class="quote">${quoteHtml(quote)}</div>
       <div class="compose">
-        <textarea rows="2" placeholder="Ask about just this line…"></textarea>
+        <div class="field"><textarea rows="1" placeholder="Ask about this line…"></textarea><button class="go send" title="Ask (Enter)">↑</button></div>
         <div class="chips">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
-        <div class="row">
-          <button class="link" data-act="main">Ask in the main chat instead</button>
-          <span><button class="icon" data-act="cancel">Cancel</button> <button class="send">Ask ↵</button></span>
-        </div>
+        <div class="row">${lenHtml(len)}<button class="link" data-act="main">Ask in the main chat</button></div>
       </div>`;
     const ta = card.querySelector("textarea");
+    liveField(ta);
+    bindLen(card.querySelector(".len"), (v) => {
+      len = v;
+      ta.focus();
+    });
     const go = (q) => {
       q = norm(q);
       if (!q) return ta.focus();
       const at = { lineEl, msg, quote };
       closeComposer();
-      ask(at, q, accent);
+      ask(at, q, accent, len);
     };
-    card.querySelector(".send").onclick = () => go(ta.value);
+    card.querySelector(".go").onclick = () => go(ta.value);
     card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => go(b.textContent)));
     card.querySelector('[data-act="cancel"]').onclick = closeComposer;
     card.querySelector('[data-act="main"]').onclick = () => {
@@ -704,8 +708,33 @@ const __marginMain = () => {
   // attached), with the answer you're asking about marked. Follow-ups also get
   // whatever was added to the main chat since.
   const INTRO = "I'm studying our conversation and have a question about ONE specific part of one of your answers.";
-  const RULES =
-    "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Use $...$ for math. No preamble and no recap.";
+  // How long an answer should be: Brief, Normal (as short as the question allows) or Deep.
+  const LENGTHS = ["Brief", "Normal", "Deep"];
+  const RULES_BY_LEN = [
+    "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. Use $...$ for math. No preamble and no recap.",
+    "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Use $...$ for math. No preamble and no recap.",
+    "Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). Use $...$ for math. No preamble and no recap.",
+  ];
+  const FOLLOW_BY_LEN = ["(Still about the same part. One or two sentences.)", "(Still about the same part. As short as this question allows.)", "(Still about the same part. Explain it thoroughly, step by step.)"];
+  const lenOf = (note) => (note && Number.isInteger(note.len) && note.len >= 0 && note.len <= 2 ? note.len : defaultLen);
+  const RULES_MARK = "{{MARGIN_RULES}}";
+  const withRules = (s, note) => s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)]);
+  let defaultLen = 1;
+  let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
+  chrome.storage.local.get(["length", "model"]).then((r) => {
+    if (Number.isInteger(r.length)) defaultLen = r.length;
+    modelPref = r.model || "";
+  }).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local") return;
+    if (ch.length && Number.isInteger(ch.length.newValue)) defaultLen = ch.length.newValue;
+    if (ch.model) modelPref = ch.model.newValue || "";
+  });
+  // "claude-haiku-5-5-20260101" -> "Haiku 5.5"
+  const modelName = (m) => {
+    const x = String(m || "").match(/(opus|sonnet|haiku)[-_ ]?(\d+)(?:[-_.](\d{1,2}))?(?![\d])/i);
+    return x ? `${x[1][0].toUpperCase()}${x[1].slice(1).toLowerCase()} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : "";
+  };
   const MARK = "  ← THE ANSWER MY QUESTION IS ABOUT";
   const CAP = site.usesHelper ? 60000 : 120000; // characters of conversation sent along
 
@@ -801,8 +830,8 @@ const __marginMain = () => {
     const q = `My question about that part: ${note.turns[0].q}`;
     const c = {
       doc,
-      inline: [INTRO, `<conversation>\n${doc}\n</conversation>`, part, q, RULES].join("\n\n"),
-      api: [INTRO, "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", part, q, RULES].join("\n\n"),
+      inline: [INTRO, `<conversation>\n${doc}\n</conversation>`, part, q, RULES_MARK].join("\n\n"),
+      api: [INTRO, "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", part, q, RULES_MARK].join("\n\n"),
     };
     contexts.set(note.id, c);
     return c;
@@ -849,8 +878,9 @@ const __marginMain = () => {
     return id;
   }
 
-  async function ask(at, question, accent) {
+  async function ask(at, question, accent, len) {
     const note = {
+      len: Number.isInteger(len) ? len : defaultLen,
       id: uid(),
       msgIndex: site.assistantMessages().indexOf(at.msg),
       lineText: lineText(at.lineEl),
@@ -909,18 +939,34 @@ const __marginMain = () => {
     const ctx = await contextOf(note);
     // If the helper tab no longer holds this note's chat, it starts over with everything.
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
-    const fullPrompt = follow == null ? ctx.inline : `${ctx.inline}\n\n${past}\n\nNow: ${follow}`;
-    const res = await window.MarginHelper.send({ key: note.id, prompt: follow == null ? ctx.inline : follow, fullPrompt, onText, project: helperProject() });
+    const inline = withRules(ctx.inline, note);
+    const fullPrompt = follow == null ? inline : `${inline}\n\n${past}\n\nNow: ${follow}`;
+    const res = await window.MarginHelper.send({ key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, project: helperProject() });
     if (res && res.chatUrl) note.chatUrl = res.chatUrl;
     return res;
   }
 
+  // claude.ai with the model you picked in Settings; if claude.ai won't take it, its own default.
+  async function apiSend(opts) {
+    const model = modelPref || null;
+    if (!model) return API.send(opts);
+    try {
+      return await API.send({ ...opts, model });
+    } catch (e) {
+      if (!(e.status >= 400 && e.status < 500) || e.status === 401 || e.status === 403 || e.status === 429) throw e;
+      if (!apiSend.warned) {
+        apiSend.warned = true;
+        toast(`claude.ai didn't accept ${modelName(model) || model}, so this note uses your usual model.`, 6000);
+      }
+      return API.send(opts);
+    }
+  }
   async function askApi(note, follow, onText) {
     // a note's follow-ups continue in the side chat its first answer came from
     const convId = (follow != null && note.lastUuid && note.convId) || (await ensureSideConversation());
     if (follow != null && note.lastUuid) {
       try {
-        return await API.send({ convId, prompt: follow, parentUuid: note.lastUuid, onText });
+        return await apiSend({ convId, prompt: follow, parentUuid: note.lastUuid, onText });
       } catch (e) {
         if (e.status !== 404) throw e;
         if (store.sideConvId === convId) store.sideConvId = null; // the side chat was deleted: start over below with everything
@@ -934,15 +980,15 @@ const __marginMain = () => {
     const id = store.sideConvId ? convId : await ensureSideConversation();
     try {
       // the conversation goes along as a file, like one you'd drop into claude.ai
-      return await API.send({ convId: id, prompt: ctx.api + tail, parentUuid: null, onText, attachments: [{ name: "conversation.md", text: ctx.doc }] });
+      return await apiSend({ convId: id, prompt: withRules(ctx.api, note) + tail, parentUuid: null, onText, attachments: [{ name: "conversation.md", text: ctx.doc }] });
     } catch (e) {
       if (e.status === 404 && store.sideConvId) {
         store.sideConvId = null;
-        return API.send({ convId: await ensureSideConversation(), prompt: ctx.inline + tail, parentUuid: null, onText });
+        return apiSend({ convId: await ensureSideConversation(), prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText });
       }
       if (e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 403 && e.status !== 429) {
         // claude.ai didn't take the file: put the conversation in the message itself
-        return API.send({ convId: id, prompt: ctx.inline + tail, parentUuid: null, onText });
+        return apiSend({ convId: id, prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText });
       }
       throw e;
     }
@@ -961,7 +1007,7 @@ const __marginMain = () => {
       renderNote(note, true);
     };
     try {
-      const follow = first ? null : `${newSince(note)}${turn.q}\n\n(Still about the same part. As short as this question allows.)`;
+      const follow = first ? null : `${newSince(note)}${turn.q}\n\n${FOLLOW_BY_LEN[lenOf(note)]}`;
       if (viaHelper(note)) {
         const res = await askHelper(note, follow, onText);
         turn.a = res.text || turn.a;
@@ -970,6 +1016,7 @@ const __marginMain = () => {
           const res = await askApi(note, follow, onText);
           turn.a = res.text || turn.a;
           note.lastUuid = res.assistantUuid || note.lastUuid;
+          if (res.model) note.model = res.model;
           if (res.assistantUuid) note.convId = res.convId || note.convId || store.sideConvId;
           if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 0 });
         };
@@ -1036,11 +1083,67 @@ const __marginMain = () => {
   const byId = (id) => store.notes.find((n) => n.id === id);
   const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (site.name === "claude" && !note.viaHelper && store.sideConvId ? `/chat/${store.sideConvId}` : null);
 
+  const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
+  // A three-step length slider: Brief · Normal · Deep. Small, but you can drag it.
+  const lenHtml = (v, compact) =>
+    `<div class="len${compact ? " compact" : ""}" data-len="${v}" role="slider" tabindex="0" aria-label="Answer length" aria-valuemin="0" aria-valuemax="2" aria-valuenow="${v}" aria-valuetext="${LENGTHS[v]}" title="Answer length: ${LENGTHS[v]}">` +
+    `<span class="len-track"><i></i><i></i><i></i><b class="len-thumb"></b></span><span class="len-name">${LENGTHS[v]}</span></div>`;
+  function bindLen(el, onChange) {
+    if (!el) return;
+    const set = (v) => {
+      v = Math.max(0, Math.min(2, v));
+      if (String(v) === el.dataset.len) return;
+      el.dataset.len = String(v);
+      el.setAttribute("aria-valuenow", String(v));
+      el.setAttribute("aria-valuetext", LENGTHS[v]);
+      el.title = `Answer length: ${LENGTHS[v]}`;
+      el.querySelector(".len-name").textContent = LENGTHS[v];
+      onChange(v);
+    };
+    const track = el.querySelector(".len-track");
+    const at = (x) => {
+      const r = track.getBoundingClientRect();
+      return Math.round(((x - r.left) / Math.max(1, r.width)) * 2);
+    };
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.target.closest(".len-track")) return set((Number(el.dataset.len) + 1) % 3); // the word: next length
+      set(at(e.clientX));
+      const mv = (ev) => set(at(ev.clientX));
+      const up = () => (removeEventListener("pointermove", mv, true), removeEventListener("pointerup", up, true));
+      addEventListener("pointermove", mv, true);
+      addEventListener("pointerup", up, true);
+    });
+    el.addEventListener("click", (e) => e.stopPropagation());
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowDown") set(Number(el.dataset.len) - 1);
+      else if (e.key === "ArrowRight" || e.key === "ArrowUp") set(Number(el.dataset.len) + 1);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  }
+  // Grow a text box with what you type, and show the send arrow once there's something to send.
+  function liveField(input) {
+    const field = input.closest(".field");
+    const sync = () => {
+      field.classList.toggle("has-text", !!norm(input.value));
+      if (input.tagName === "TEXTAREA") {
+        input.style.height = "auto";
+        input.style.height = `${Math.min(140, input.scrollHeight)}px`;
+      }
+    };
+    input.addEventListener("input", sync);
+    sync();
+    return sync;
+  }
+
   function turnsHtml(note) {
     return note.turns
       .map((t, i) => {
         const last = i === note.turns.length - 1;
-        const a = t.a ? renderMd(t.a) : last && note.busy ? '<span class="dots">Thinking</span>' : "";
+        const a = t.a ? renderMd(t.a) : last && note.busy ? SKELETON : "";
         return `<div class="q">${esc(t.q)}</div><div class="a">${a}</div>`;
       })
       .join("");
@@ -1130,7 +1233,7 @@ const __marginMain = () => {
         if (!body || !lastA || !lastA.classList.contains("a")) return;
         const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
         const t = note.turns[note.turns.length - 1].a;
-        lastA.innerHTML = t ? renderMd(t) : '<span class="dots">Thinking</span>';
+        lastA.innerHTML = t ? renderMd(t) : SKELETON;
         if (atEnd) body.scrollTop = body.scrollHeight;
         barSoon();
       });
@@ -1160,10 +1263,12 @@ const __marginMain = () => {
         <div class="quote" data-act="goto" title="Scroll to this line">On: ${quoteHtml(note.quote)}</div>
         <div class="turns">${turnsHtml(note)}</div>
         ${!note.busy && !note.error && last.a ? `<div class="more">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}
+        ${!note.busy && last.a ? `<div class="meta">${esc([site.name === "claude" && !note.viaHelper ? modelName(note.model) || "Claude" : site.label, LENGTHS[lenOf(note)]].join(" · "))}</div>` : ""}
         ${note.error ? `<div class="err">${esc(note.error)} ${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}
       </div>
       <div class="foot">
-        <input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/>
+        <div class="field"><input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)">↑</button></div>
+        ${lenHtml(lenOf(note), true)}
         ${link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}">↗</a>` : ""}
         <button class="icon" data-act="copy" title="Copy this note">⧉</button>
       </div>
@@ -1171,6 +1276,13 @@ const __marginMain = () => {
     card.querySelector(".head").setAttribute("aria-label", title);
     const input = card.querySelector(".foot input");
     input.value = typed;
+    liveField(input);
+    bindLen(card.querySelector(".foot .len"), (v) => {
+      note.len = v;
+      saveSoon();
+      const m = card.querySelector(".meta");
+      if (m) m.textContent = m.textContent.replace(/[^·]+$/, ` ${LENGTHS[v]}`);
+    });
     const b = card.querySelector(".body");
     if (hadFocus || (rec.refocus && !note.busy)) {
       input.focus({ preventScroll: true });
@@ -1266,9 +1378,28 @@ const __marginMain = () => {
         return removeNote(note);
       case "goto":
         return jump(note.id, { keepState: true });
+      case "send": {
+        const input = rec.card.querySelector(".foot input");
+        const q = norm(input && input.value);
+        if (!q || note.busy) return;
+        input.value = "";
+        rec.refocus = true;
+        followUp(note, q);
+        return;
+      }
       case "copy": {
         const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
-        navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("Couldn't copy."));
+        navigator.clipboard.writeText(text).then(
+          () => {
+            actEl.textContent = "✓";
+            actEl.classList.add("done");
+            setTimeout(() => {
+              actEl.textContent = "⧉";
+              actEl.classList.remove("done");
+            }, 1400);
+          },
+          () => toast("Couldn't copy.")
+        );
         return;
       }
       case "peek":

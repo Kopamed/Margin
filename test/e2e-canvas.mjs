@@ -696,7 +696,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     await L.moment.evaluate((e) => e.scrollIntoView({ block: "center" }));
     await wait(200);
     const b = await box(L.bc);
-    await page.mouse.dblclick(b.x + 100, b.y + b.height / 2);
+    await page.mouse.dblclick(b.x + b.width - 80, b.y + b.height / 2); // (right end: a pinned note covers the left)
     await S(".compose textarea").waitFor();
     await page.keyboard.type("half-typed question");
     await card(id.A).evaluate((c) => (c.dataset.marker = "orig"));

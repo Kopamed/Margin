@@ -23,6 +23,14 @@ chrome.storage.local.get("hotkey").then(({ hotkey }) => {
   $("hotkey").onchange = () => chrome.storage.local.set({ hotkey: $("hotkey").value });
 });
 
+// Default answer length and claude.ai model
+chrome.storage.local.get(["length", "model"]).then(({ length, model }) => {
+  $("length").value = String(Number.isInteger(length) ? length : 1);
+  $("length").onchange = () => chrome.storage.local.set({ length: Number($("length").value) });
+  $("model").value = model || "";
+  $("model").onchange = () => chrome.storage.local.set({ model: $("model").value });
+});
+
 // Colour-coding (off by default)
 chrome.storage.local.get("colors").then(({ colors }) => {
   $("colors").checked = !!colors;

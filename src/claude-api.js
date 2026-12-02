@@ -102,7 +102,7 @@
   // tokens arrive. Resolves with { text, assistantUuid }.
   // attachments: text files sent along with the message, like a file you drop into claude.ai
   // ([{ name, text }]); Claude reads them as part of the message.
-  async function send({ convId, prompt, parentUuid, onText, signal, attachments }) {
+  async function send({ convId, prompt, parentUuid, onText, signal, attachments, model }) {
     const org = await getOrgId();
     const res = await fetch(`/api/organizations/${org}/chat_conversations/${convId}/completion`, {
       method: "POST",
@@ -123,6 +123,7 @@
         files: [],
         sync_sources: [],
         rendering_mode: "messages",
+        ...(model ? { model } : {}),
       }),
     });
     if (!res.ok) await json(res); // throws with status
@@ -132,6 +133,7 @@
     let buf = "";
     let text = "";
     let assistantUuid = null;
+    let usedModel = model || null;
 
     const handle = (data) => {
       let ev;
@@ -142,6 +144,7 @@
       }
       if (ev.type === "message_start" && ev.message) {
         assistantUuid = ev.message.uuid || assistantUuid;
+        if (ev.message.model) usedModel = ev.message.model;
       } else if (ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string") {
         text += ev.delta.text;
       } else if (typeof ev.completion === "string") {
@@ -179,7 +182,7 @@
         /* follow-ups will start a fresh branch instead */
       }
     }
-    return { text, assistantUuid, convId };
+    return { text, assistantUuid, convId, model: usedModel };
   }
 
   // The whole conversation as claude.ai stores it (the branch you're looking at),
