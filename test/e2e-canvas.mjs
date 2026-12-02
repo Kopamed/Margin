@@ -94,6 +94,7 @@ const wait = (ms) => page.waitForTimeout(ms);
 const shot = (name) => page.screenshot({ path: path.join(out, `canvas-${name}.png`) });
 
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+await sw.evaluate(() => chrome.storage.local.set({ colors: true })); // colour-coding is a setting; this test covers it
 const stored = (k = KEY) => sw.evaluate((key) => chrome.storage.local.get(key).then((r) => r[key] || null), k);
 const putStore = (k, v) => sw.evaluate(([key, val]) => chrome.storage.local.set({ [key]: val }), [k, v]);
 const storedNote = async (id, k = KEY) => ((await stored(k)) || { notes: [] }).notes.find((n) => n.id === id);
@@ -604,7 +605,9 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   const pb = await box(S(".palette"));
   ok(pb && pb.y + pb.height <= 940 && pb.y >= 0, "adv. palette opened near the bottom edge stays on screen", pb && `dot at y=${db.y}, palette ${pb.y}..${pb.y + pb.height}`);
   await scrollBy(30);
-  ok((await S(".palette").count()) === 0, "adv. scrolling the page closes the palette (it doesn't follow its note)");
+  ok((await S(".palette").count()) === 1, "adv. a pinned note's palette stays open while the page scrolls under it (the note didn't move)");
+  await page.keyboard.press("Escape");
+  await wait(150);
   await page.keyboard.press("Escape");
   await page.evaluate(() => (document.querySelector(".composer").style.display = ""));
   await card(id.L).locator('[data-act="dock"]').click();

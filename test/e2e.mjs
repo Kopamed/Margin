@@ -96,12 +96,22 @@ await ctx.route("https://claude.ai/**", async (route) => {
   return route.fulfill({ contentType: "text/html", body: rewrite(fs.readFileSync(path.join(here, "mock-claude.html"), "utf8")) });
 });
 
-const page = ctx.pages()[0] || (await ctx.newPage());
-const shot = (name) => page.screenshot({ path: path.join(out, `${name}.png`) });
 const ok = (cond, msg) => {
   console.log(`${cond ? "PASS" : "FAIL"}  ${msg}`);
   if (!cond) process.exitCode = 1;
 };
+// a fresh install opens a welcome tab; check it, then close it so the test page is in front
+{
+  const sw0 = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+  void sw0;
+  await new Promise((r) => setTimeout(r, 800));
+}
+const welcomeTab = ctx.pages().find((p) => p.url().includes("popup.html#welcome"));
+ok(!!welcomeTab && (await welcomeTab.locator("#hello").isVisible()), "installing opens a short welcome: what Margin does and where to start");
+for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+const page = ctx.pages()[0] || (await ctx.newPage());
+await page.bringToFront();
+const shot = (name) => page.screenshot({ path: path.join(out, `${name}.png`) });
 
 // fake cursor so the recording shows where the mouse is
 const cursor = () =>
@@ -203,6 +213,13 @@ await shot("4-notes");
 
 // 4) arrange the notes like a notebook: colour one, drag one, open the notes bar
 const second = S(".card").nth(1);
+ok((await S(".card button.dot").count()) === 0, "colour-coding is off until you turn it on in Settings");
+{
+  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+  await sw.evaluate(() => chrome.storage.local.set({ colors: true }));
+  await page.waitForTimeout(400);
+}
+ok((await S(".card button.dot").count()) === 2, "turning it on gives every note a colour dot");
 if (!record) await bc.evaluate((e) => e.scrollIntoView({ block: "start" }));
 await page.waitForTimeout(300);
 await glide(second.locator(".dot"));
@@ -283,6 +300,24 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(600);
 await shot("6-dark");
+
+// 8) one click on the round ✎ turns Margin off on this site, one more turns it back on
+if (!record) {
+  await S(".mb-power").click();
+  await page.waitForTimeout(500);
+  ok((await S(".mb-bar.mb-off").count()) === 1 && !(await S(".mb-pill").isVisible()), "the ✎ button turns Margin off (only the greyed ✎ stays)");
+  ok((await S(".card:visible").count()) === 0, "notes are hidden while it's off");
+  await glide(momentEq, { dx: 120 });
+  await dbl();
+  await page.waitForTimeout(400);
+  ok((await S(".compose").count()) === 0, "double-click does nothing while it's off");
+  await page.mouse.click(5, 5);
+  await S(".mb-power").click();
+  await page.waitForTimeout(500);
+  const offNow = await S(".mb-bar.mb-off").count();
+  const cardsNow = await S(".card:visible").count();
+  ok(offNow === 0 && cardsNow >= 1 && (await S(".mb-pill").isVisible()), `one more click turns it back on, notes and all (off=${offNow}, cards on screen=${cardsNow})`);
+}
 
 const video = page.video();
 await ctx.close();

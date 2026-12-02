@@ -145,7 +145,7 @@ async function suite(name) {
   const card = S(".card").first();
   await step("note has the same header buttons", async () => {
     const acts = await card.locator(".head [data-act]").evaluateAll((els) => els.map((e) => e.dataset.act).join(","));
-    return acts === "color,fold,expand,pin,min,del";
+    return acts === "fold,expand,pin,min,del"; // (no colour dot until colour-coding is turned on)
   });
   await step("note sits in the margin, right of the text, not over it", async () => {
     [x, y] = await center(line);
@@ -162,7 +162,10 @@ async function suite(name) {
     await page.bringToFront();
     return (await card.locator(".a").count()) === 2;
   });
-  await step("colour can be changed", async () => {
+  await step("colour can be changed (after turning colour-coding on in Settings)", async () => {
+    const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+    await sw.evaluate(() => chrome.storage.local.set({ colors: true }));
+    await page.waitForTimeout(300);
     await card.locator(".dot").click();
     await S('.palette .sw[data-c="#5b5bd6"]').click();
     return (await card.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#5b5bd6";
@@ -271,7 +274,10 @@ async function suite(name) {
     await page.reload();
     await page.waitForSelector(`${site.answer} .katex-display`);
     await page.waitForTimeout(1500);
-    return (await S(".card").count()) === 1 && (await S(".card").first().evaluate((c) => c.style.getPropertyValue("--accent"))) === "#5b5bd6";
+    const same = (await S(".card").count()) === 1 && (await S(".card").first().evaluate((c) => c.style.getPropertyValue("--accent"))) === "#5b5bd6";
+    const sw = ctx.serviceWorkers()[0];
+    await sw.evaluate(() => chrome.storage.local.set({ colors: false })); // back to the default for the next site
+    return same;
   });
   check(errors.length === 0, `no page errors${errors.length ? ` (${errors[0].slice(0, 80)})` : ""}`);
   await page.screenshot({ path: path.join(out, `parity-${name}.png`) });

@@ -6,6 +6,13 @@ const __marginMain = () => {
 
   const API = window.MarginClaude;
   const COLORS = ["#c96442", "#2f7d6d", "#5b5bd6", "#b5832a", "#b8487a", "#3b7bbf", "#c2413b", "#6b7280"];
+  // Colour-coding is optional (Settings); off, every note is drawn in Margin's own colour.
+  let useColors = false;
+  chrome.storage.local.get("colors").then((r) => {
+    useColors = !!r.colors;
+    store.notes.forEach((n) => renderNote(n));
+  }).catch(() => {});
+  const colorOf = (n) => (useColors && n.color) || COLORS[0];
   const COLOR_NAMES = ["Clay", "Green", "Indigo", "Gold", "Rose", "Blue", "Red", "Grey"];
   const LINE_SEL = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, .katex-display, tr";
   const ATOMIC_SEL = "pre, .katex-display, tr, blockquote";
@@ -594,7 +601,11 @@ const __marginMain = () => {
       if (!hit) return (selChip.style.display = "none");
       selHit = { ...hit, quote: selectionText(sel).slice(0, 600) };
       const r = sel.getRangeAt(0).getBoundingClientRect();
-      Object.assign(selChip.style, { display: "block", left: `${r.left + r.width / 2 - 60}px`, top: `${r.top - 36}px` });
+      // beside the end of the selection, so it never covers the text you're asking about
+      const rects = sel.getRangeAt(0).getClientRects();
+      const last = rects[rects.length - 1] || r;
+      const left = last.right + 10 + 130 < innerWidth ? last.right + 10 : Math.max(8, last.left - 140);
+      Object.assign(selChip.style, { display: "block", left: `${left}px`, top: `${last.top + last.height / 2 - 14}px` });
     }, 0);
   });
   selChip.addEventListener("mousedown", (e) => e.preventDefault());
@@ -612,14 +623,9 @@ const __marginMain = () => {
     composer = null;
     schedule();
   }
-  // New notes take the colour used least so far, so neighbours look different.
-  function nextColor() {
-    const used = new Map(COLORS.map((c) => [c, 0]));
-    for (const n of store.notes) if (used.has(n.color)) used.set(n.color, used.get(n.color) + 1);
-    let best = COLORS[0];
-    for (const c of COLORS) if (used.get(c) < used.get(best)) best = c;
-    return best;
-  }
+  // New notes start in Margin's own colour; with colour-coding on (Settings) you pick
+  // a colour per note by clicking its dot. With it off, every note is drawn the same.
+  const nextColor = () => COLORS[0];
   function openComposer(lineEl, msg, quote) {
     if (!welcomed) doneWelcome(); // you found it
     closeComposer();
@@ -1100,8 +1106,8 @@ const __marginMain = () => {
     if (!store.notes.includes(note)) return; // deleted (an answer may still be arriving)
     const rec = recFor(note);
     const { card } = rec;
-    card.style.setProperty("--accent", note.color);
-    rec.pin.style.background = note.color;
+    card.style.setProperty("--accent", colorOf(note));
+    rec.pin.style.background = colorOf(note);
     card.classList.toggle("folded", note.state === "folded");
     card.classList.toggle("expanded", !!note.expanded);
     card.classList.toggle("free", note.mode === "free");
@@ -1138,7 +1144,7 @@ const __marginMain = () => {
     const title = `Asked: ${note.turns[0].q}`;
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
-        <button class="dot" data-act="color" title="Colour"></button>
+        ${useColors ? '<button class="dot" data-act="color" title="Colour"></button>' : '<span class="dot plain"></span>'}
         <div class="title" data-act="fold"><b>${esc(note.turns[0].q)}</b></div>
         ${note.mode !== "dock" ? '<button class="hb" data-act="dock" title="Back beside its line">↺</button>' : ""}
         <button class="hb" data-act="expand" title="${note.expanded ? "Make it smaller" : "Make it bigger"}">${note.expanded ? "⤡" : "⤢"}</button>
@@ -1351,13 +1357,16 @@ const __marginMain = () => {
     const ph = palette.offsetHeight;
     const top = r.bottom + 6 + ph > innerHeight - 8 ? Math.max(8, r.top - 6 - ph) : r.bottom + 6;
     Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 6, innerWidth - palette.offsetWidth - 8))}px`, top: `${top}px` });
+    palette._dot = dotEl;
+    palette._top = r.top;
   }
   // the palette doesn't follow its note, so it goes away when the page scrolls
   // things that point at a spot on the page don't follow it when it scrolls: put them away
   addEventListener(
     "scroll",
     () => {
-      if (palette) closePalette();
+      // (sites fire scroll events for tiny shifts too; only a real scroll closes the palette)
+      if (palette && (!palette._dot.isConnected || Math.abs(palette._dot.getBoundingClientRect().top - palette._top) > 24)) closePalette();
       if (selChip.style.display !== "none") selChip.style.display = "none";
       if (hoverLine) {
         clearTimeout(hideTimer);
@@ -1459,7 +1468,7 @@ const __marginMain = () => {
         store.notes.map((n, i) => ({
           id: n.id,
           index: i + 1,
-          color: n.color,
+          color: colorOf(n),
           title: n.turns[0].q,
           quote: n.quote,
           busy: !!n.busy,
@@ -1498,6 +1507,10 @@ const __marginMain = () => {
           saveSoon();
         },
         exportMarkdown: () => exportMarkdown(),
+        setOn: (on) => {
+          setEnabled(on);
+          toast(on ? `Margin is on. Double-click any line to ask.` : `Margin is off on ${site.label}. Click ✎ to turn it back on.`, 3000);
+        },
         settings: () => chrome.runtime.sendMessage({ type: "margin-settings" }).catch(() => toast("Open Margin's settings from its toolbar button.")),
       },
     });
@@ -1525,7 +1538,7 @@ const __marginMain = () => {
       const sc = scrollerOf(a);
       const vr = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight };
       (sc || window).scrollBy({ top: a.getBoundingClientRect().top - (Math.max(0, vr.top) + Math.min(innerHeight, vr.height) * 0.28) });
-      flashLine(a, note.color);
+      flashLine(a, colorOf(note));
       if (bar && bar.isOpen() && note.state === "open")
         requestAnimationFrame(() => {
           const cr = rec && rec.card.getBoundingClientRect();
@@ -1691,7 +1704,7 @@ const __marginMain = () => {
         // a coloured tick in front of each line that has a note
         // the line itself is softly tinted in the note's colour (stronger for the note you're on)
         if (it.onScreen)
-          svg += `<rect x="${it.r.left - 6}" y="${it.r.top - 2}" width="${it.r.width + 12}" height="${it.r.height + 4}" rx="6" fill="${note.color}" opacity="${note.id === focusedId ? 0.17 : 0.09}"/><rect x="${it.mr.left - 12}" y="${it.r.top}" width="3" height="${it.r.height}" rx="1.5" fill="${note.color}" opacity=".55"/>`;
+          svg += `<rect x="${it.r.left - 6}" y="${it.r.top - 2}" width="${it.r.width + 12}" height="${it.r.height + 4}" rx="6" fill="${colorOf(note)}" opacity="${note.id === focusedId ? 0.24 : 0.15}"/><rect x="${it.mr.left - 12}" y="${it.r.top}" width="4" height="${it.r.height}" rx="2" fill="${colorOf(note)}" opacity=".75"/>`;
       }
       if (note.state === "min") {
         show(rec.card, false);
@@ -1740,7 +1753,7 @@ const __marginMain = () => {
           setS(card, "left", `${Math.round(gutterX)}px`);
           setS(card, "top", `${Math.round(top)}px`);
         }
-        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 6, r.top + Math.min(r.height, 26) / 2, gutterX, top + 16, note.color);
+        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 6, r.top + Math.min(r.height, 26) / 2, gutterX, top + 16, colorOf(note));
       } else {
         // narrow: notes sit in a gap under their line (a folded one keeps its title bar there)
         if (rec.pin) show(rec.pin, false);
@@ -1778,7 +1791,7 @@ const __marginMain = () => {
           setS(it.rec.card, "top", `${Math.round(top)}px`);
         }
         total += hs[i] + 10;
-        svg += `<path d="M${mr.left + 8},${it.r.bottom - 2} L${mr.left + 8},${top + 16} L${mr.left + 20},${top + 16}" stroke="${it.note.color}"/>`;
+        svg += `<path d="M${mr.left + 8},${it.r.bottom - 2} L${mr.left + 8},${top + 16} L${mr.left + 20},${top + 16}" stroke="${colorOf(it.note)}"/>`;
       });
     }
     for (const [el, sp] of spacers) {
@@ -1816,8 +1829,8 @@ const __marginMain = () => {
         const cr = busyHere ? card.getBoundingClientRect() : { left: x, right: x + w, top: y };
         const y1 = r.top + Math.min(r.height, 26) / 2;
         const lineMid = (r.left + Math.min(mr.right, r.right)) / 2;
-        if (cr.left >= lineMid) svg += curve(Math.min(mr.right, r.right) + 6, y1, cr.left, cr.top + 16, note.color);
-        else if (cr.right <= lineMid) svg += curve(mr.left - 6, y1, cr.right, cr.top + 16, note.color);
+        if (cr.left >= lineMid) svg += curve(Math.min(mr.right, r.right) + 6, y1, cr.left, cr.top + 16, colorOf(note));
+        else if (cr.right <= lineMid) svg += curve(mr.left - 6, y1, cr.right, cr.top + 16, colorOf(note));
       }
     }
 
@@ -1873,6 +1886,7 @@ const __marginMain = () => {
   // On/off per site, shared with the toolbar popup.
   function setHidden(v) {
     hidden = v;
+    if (bar) bar.setOff(hidden);
     if (hidden) {
       closeComposer();
       closePalette();
@@ -1916,8 +1930,8 @@ const __marginMain = () => {
       "div",
       "welcome",
       `<b>✎ Margin is on</b>
-      <p>Stuck on one line? <b>Double-click it</b> and ask about just that line. The answer appears right beside it, as a note you can move, pin and colour.</p>
-      <div class="row"><span class="hint">Your notes live in ✎ Margin, bottom right.</span><button class="send" data-act="ok">Got it</button></div>`
+      <p>Stuck on one line? <b>Double-click it</b> and ask about just that line. The answer appears right beside it, as a note you can move and pin.</p>
+         <div class="row"><span class="hint">The round ✎ bottom right turns Margin off and on.</span><button class="send" data-act="ok">Got it</button></div>`
     );
     welcomeEl.querySelector('[data-act="ok"]').onclick = doneWelcome;
     root.appendChild(welcomeEl);
@@ -1936,7 +1950,8 @@ const __marginMain = () => {
     maybeWelcome(found);
     if (welcomeEl && hidden) doneWelcome();
     let notice = null;
-    if (hidden) notice = { text: `Margin is off on ${site.label}`, badge: "off", action: { label: "Turn on", run: () => setEnabled(true) } };
+    bar.setOff(hidden);
+    if (hidden) notice = null; // the round ✎ button shows it's off
     else if (!store.notes.length && !found && convKey)
       notice = {
         text: `Can't find ${site.label}'s answers on this page`,
@@ -1963,6 +1978,13 @@ const __marginMain = () => {
   // Double-tap a key (Ctrl by default, changeable in Settings) to open your notes,
   // like clicking ✎ Margin in the corner. Only a clean double tap counts: two quick
   // presses of that key alone, so normal shortcuts like Ctrl+C never trigger it.
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local" || !ch.colors) return;
+    useColors = !!ch.colors.newValue;
+    closePalette();
+    store.notes.forEach((n) => renderNote(n));
+    schedule();
+  });
   let hotkey = "Control";
   chrome.storage.local.get("hotkey").then((r) => (hotkey = r.hotkey || "Control")).catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.hotkey && (hotkey = ch.hotkey.newValue || "Control"));

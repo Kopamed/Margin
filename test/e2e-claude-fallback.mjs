@@ -43,7 +43,11 @@ const ok = (c, m) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
   if (!c) process.exitCode = 1;
 };
+// a fresh install opens a welcome tab: close it so the test page is the one in front
+await new Promise((r) => setTimeout(r, 800));
+for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
+await page.bringToFront();
 await page.goto("https://claude.ai/chat/11111111-2222-4333-8444-555555555555");
 await page.waitForSelector(".font-claude-response .katex-display");
 await page.waitForTimeout(1200);

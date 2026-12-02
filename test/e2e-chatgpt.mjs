@@ -46,7 +46,11 @@ const ok = (c, m) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
   if (!c) process.exitCode = 1;
 };
+// a fresh install opens a welcome tab: close it so the test page is the one in front
+await new Promise((r) => setTimeout(r, 800));
+for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
+await page.bringToFront();
 await page.goto("https://chatgpt.com/c/abcdef12-3456-7890-abcd-ef1234567890");
 await page.waitForSelector('div[data-chatgpt-assistant-response] div[data-response-body] .katex-display');
 await page.waitForTimeout(1200);
@@ -106,7 +110,7 @@ ok(/v9\.9\.9 is out/.test(await pop.locator("#upd").innerText()), "popup shows t
 await pop.locator("#chatgpt").click();
 await page.bringToFront();
 await page.waitForTimeout(500);
-ok(/off/.test(await S(".mb-pill").textContent()), "switching ChatGPT off in the popup turns Margin off on the page");
+ok((await S(".mb-bar.mb-off").count()) === 1, "switching ChatGPT off in the popup turns Margin off on the page");
 await pop.locator("#chatgpt").click();
 await pop.close();
 await page.waitForTimeout(500);

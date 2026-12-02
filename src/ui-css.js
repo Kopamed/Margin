@@ -25,7 +25,7 @@ svg.wires circle { opacity: .9; }
 .hover-mark.on { opacity: 1; }
 .dark .hover-mark { background: rgba(224,138,103,.10); box-shadow: inset 3px 0 0 rgba(224,138,103,.5); }
 .hover-mark.hint.on::after {
-  content: "double-click to ask about this line"; position: absolute; right: 8px; bottom: calc(100% + 2px);
+  content: "double-click to ask"; position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
   font-size: 11px; color: var(--muted); background: var(--paper); border: 1px solid var(--line);
   border-radius: 6px; padding: 1px 6px; white-space: nowrap; opacity: 0; animation: hint .2s ease .7s forwards;
 }
@@ -57,6 +57,8 @@ svg.wires circle { opacity: .9; }
 }
 .dot { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--line); background: var(--accent); cursor: pointer; padding: 0; margin-right: 5px; }
 .dot:hover { transform: scale(1.15); }
+.dot.plain { cursor: inherit; width: 9px; height: 9px; border: 0; box-shadow: none; }
+.dot.plain:hover { transform: none; }
 .title { flex: 1; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
 .title b { font-weight: 600; }
 .card:not(.folded) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }

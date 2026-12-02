@@ -23,6 +23,12 @@ chrome.storage.local.get("hotkey").then(({ hotkey }) => {
   $("hotkey").onchange = () => chrome.storage.local.set({ hotkey: $("hotkey").value });
 });
 
+// Colour-coding (off by default)
+chrome.storage.local.get("colors").then(({ colors }) => {
+  $("colors").checked = !!colors;
+  $("colors").onchange = () => chrome.storage.local.set({ colors: $("colors").checked });
+});
+
 // ChatGPT side chats: temporary (default) or saved in your history
 chrome.storage.local.get("saveGptHistory").then(({ saveGptHistory }) => {
   $("saveGptHistory").checked = !!saveGptHistory;

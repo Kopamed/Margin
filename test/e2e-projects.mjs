@@ -105,7 +105,11 @@ const extId = new URL(sw.url()).host;
 // notes are saved a moment after they change
 const stored = async (key) => (await new Promise((r) => setTimeout(r, 600)), sw.evaluate((k) => chrome.storage.local.get(k).then((r) => r[k]), key));
 
+// a fresh install opens a welcome tab: close it so the test page is the one in front
+await new Promise((r) => setTimeout(r, 800));
+for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
+await page.bringToFront();
 const S = (sel) => page.locator("margin-notes").locator(sel);
 // double-click a line of the answer, ask, and wait for the answer to contain `expect`
 async function askAbout(lineLoc, question, expect) {

@@ -37,11 +37,12 @@ Margin works like pen and paper instead:
 - **A notebook, not a chat log.** Notes are sticky notes you can arrange:
   - **drag** a note anywhere by its title; it stays tied to its line and scrolls with it,
   - **📌 pin** one to the screen so it stays in view while you scroll the answer,
-  - **colour-code** them (click the dot): e.g. red for "still confused", green for "got it",
+  - **colour-code** them if you like (switch it on in Settings, then click a note's dot): e.g. red for "still confused", green for "got it",
   - **⤢ expand** a note, or drag its corner to any size,
   - **fold** it to a one-line title (click the title), or **– hide** it (it stays in your notes list),
   - **↺** (or double-click the title) puts a note back next to its line.
 - **The notes bar** (bottom right, or **double-tap Ctrl**) lists every note in the chat. Click one to jump to its line, filter by colour, hide or show them all, **Put all back** in one click (everything back in the margin, all folded but the newest), or **copy the whole chat's notes as Markdown** for your own notes app.
+- **One click off.** The round ✎ in the bottom-right corner turns Margin off on that site (no highlighting, no double-click, notes hidden) and back on again.
 - **Everything is saved.** Notes, their positions, colours and sizes come back exactly as you left them when you reopen the chat. Deleted one by accident? *Undo*.
 - **Select a few words** instead of a whole line, and an *Ask about this* chip appears (`Alt+Q` works here too).
 

@@ -16,6 +16,24 @@
 .mb-bar button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .mb-bar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
 
+/* the round Margin button: one click turns Margin off on this site, and on again */
+.mb-row { display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.mb-power {
+  pointer-events: auto; position: relative; width: 30px; height: 30px; border-radius: 50%; padding: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1;
+  background: var(--focus); color: #fff; border: 1px solid transparent; box-shadow: var(--shadow);
+  transition: background .2s ease, color .2s ease, opacity .2s ease, transform .15s ease;
+}
+.mb-power:hover { transform: scale(1.06); }
+.mb-power::after {
+  content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%;
+  background: #3fb37f; border: 2px solid var(--paper);
+}
+.mb-off .mb-power { background: var(--paper); color: var(--muted); border-color: var(--line); opacity: .8; }
+.mb-off .mb-power::after { background: var(--line); }
+.mb-off .mb-power:hover { opacity: 1; color: var(--focus); }
+.mb-off .mb-pill, .mb-off .mb-tray { display: none !important; }
+
 /* collapsed pill */
 .mb-pill {
   pointer-events: auto; position: relative; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
@@ -285,9 +303,28 @@
     pulse.title = "Answering…";
     const badge = el("span", "mb-badge");
     const caret = el("span", "mb-caret", "▴");
-    pill.append(el("span", "mb-pen", "✎"), pillText, pulse, badge, caret);
+    pill.append(pillText, pulse, badge, caret);
 
-    bar.append(tray, pill);
+    const power = button("mb-power", "✎");
+    const row = el("div", "mb-row");
+    row.append(power, pill);
+    bar.append(tray, row);
+    let off = false;
+    function renderPower() {
+      bar.classList.toggle("mb-off", off);
+      const t = off ? `Margin is off on ${label}. Click to turn it on` : `Margin is on. Click to turn it off on ${label}`;
+      power.title = t;
+      power.setAttribute("aria-label", t);
+      power.setAttribute("aria-pressed", String(!off));
+    }
+    renderPower();
+    power.addEventListener("click", () => {
+      const turnOn = off;
+      off = !off; // show it right away; the page catches up in a moment
+      if (off) setOpen(false);
+      renderPower();
+      call("setOn", turnOn);
+    });
     mount.appendChild(bar);
 
     // ---- rendering ----
@@ -686,6 +723,11 @@
       setVisible(v) {
         bar.hidden = !v;
         if (!v) setOpen(false);
+      },
+      setOff(v) {
+        off = !!v;
+        if (off) setOpen(false);
+        renderPower();
       },
       destroy() {
         window.removeEventListener("keydown", onKey, true);

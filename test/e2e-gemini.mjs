@@ -47,7 +47,11 @@ const ok = (c, m) => {
   if (!c) process.exitCode = 1;
 };
 const ANSWER = "model-response";
+// a fresh install opens a welcome tab: close it so the test page is the one in front
+await new Promise((r) => setTimeout(r, 800));
+for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
+await page.bringToFront();
 await page.goto("https://gemini.google.com/app/1a2b3c4d5e6f7a8b");
 await page.waitForSelector(`${ANSWER} .katex-display`);
 await page.waitForTimeout(1200);
@@ -119,7 +123,7 @@ ok(await pop.locator("#gemini").isChecked(), "popup has a gemini.google.com swit
 await pop.locator("#gemini").click();
 await page.bringToFront();
 await page.waitForTimeout(500);
-ok(/off/.test(await S(".mb-pill").textContent()), "switching Gemini off in the popup turns Margin off on the page");
+ok((await S(".mb-bar.mb-off").count()) === 1, "switching Gemini off in the popup turns Margin off on the page");
 await pop.locator("#gemini").click();
 await pop.close();
 await page.waitForTimeout(500);
