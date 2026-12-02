@@ -220,7 +220,9 @@ const head = first.locator(".title");
 const hb = await head.boundingBox();
 await glide(head);
 await page.mouse.down();
-await page.mouse.move(hb.x + hb.width / 2 + 30, hb.y + 140, { steps: record ? 30 : 6 });
+// into the empty space left of the answer, like a sticky note beside the page
+const cardX = (await first.boundingBox()).x;
+await page.mouse.move(hb.x + hb.width / 2 - (cardX - (record ? 250 : 40)), hb.y + 60, { steps: record ? 30 : 6 });
 await page.mouse.up();
 await page.waitForTimeout(500);
 ok(await first.evaluate((c) => c.classList.contains("free")), "dragging a note by its title moves it");

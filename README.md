@@ -80,6 +80,8 @@ Works in Chrome, Edge, Brave, Arc and other Chromium browsers.
 | <img src="docs/margin.png" alt="Two margin notes wired to their lines"> | <img src="docs/inline.png" alt="A note opened inline under a boundary-condition line"> |
 | **Ask about exactly one line** | **On ChatGPT too** |
 | <img src="docs/ask.png" alt="The inline composer with quick questions"> | <img src="docs/chatgpt.png" alt="A Margin bubble on a ChatGPT answer"> |
+| **Arrange notes like a notebook: drag, pin, colour** | **Every note in one list** |
+| <img src="docs/canvas.png" alt="Notes dragged beside the answer, one pinned, lines tinted in each note's colour"> | <img src="docs/notes-bar.png" alt="The notes list with Tidy up, Fold all, Hide all and Copy all"> |
 
 *Screenshots are from the offline test page in `test/`, which mimics a chat so the extension can be tested without an account.*
 
