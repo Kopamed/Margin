@@ -1,8 +1,11 @@
-# Builds margin.zip and publishes a GitHub release whenever a version tag (v*) is pushed.
+# Builds margin.zip and publishes a GitHub release whenever the version in
+# manifest.json changes on main (or when run by hand from the Actions tab).
 name: Release
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: [manifest.json, .github/workflows/release.yml]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -10,18 +13,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check manifest version matches tag
-        run: |
-          v=$(jq -r .version manifest.json)
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "manifest.json says $v but tag is $GITHUB_REF_NAME"; exit 1; }
-      - name: Build zip
-        run: zip -r margin.zip manifest.json rules.json src vendor icons LICENSE README.md -x '*.DS_Store'
-      - name: Publish release
+      - name: Read version
+        id: v
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" margin.zip \
-            --title "Margin $GITHUB_REF_NAME" \
+          tag="v$(jq -r .version manifest.json)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Build zip
+        if: steps.v.outputs.exists != 'true'
+        run: zip -r margin.zip manifest.json rules.json src vendor icons LICENSE README.md -x '*.DS_Store'
+      - name: Publish release
+        if: steps.v.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" margin.zip --target "$GITHUB_SHA" \
+            --title "Margin ${{ steps.v.outputs.tag }}" \
             --notes "**Install:** download \`margin.zip\` below and unzip it. Open \`chrome://extensions\` (or \`edge://extensions\`), turn on Developer mode, click **Load unpacked** and pick the folder. Then open a chat on claude.ai or chatgpt.com, hover a line and tap **+**.
 
           **Update:** unzip over the old folder, click ↻ on Margin in the extensions page, reload your chat tab."
