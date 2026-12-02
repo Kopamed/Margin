@@ -22,6 +22,8 @@
   input[type=checkbox]:checked::after { left: 16px; }
   ul { margin: 4px 0; padding-left: 18px; color: var(--muted); }
   kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font: 11px ui-monospace, monospace; color: var(--ink); }
+  .hint { display: block; color: var(--muted); font-size: 11.5px; padding-bottom: 4px; }
+  label input[type=checkbox] { flex: none; margin-left: 10px; }
   footer { display: flex; gap: 14px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
   footer a, .upd a { text-decoration: none; }
   footer a { color: var(--muted); }
@@ -34,6 +36,10 @@
   <section>
     <label>On claude.ai <input type="checkbox" id="claude"></label>
     <label>On chatgpt.com <input type="checkbox" id="chatgpt"></label>
+  </section>
+  <section>
+    <label>Save ChatGPT side chats in my history <input type="checkbox" id="saveGptHistory"></label>
+    <small class="hint">Off: Margin asks ChatGPT in temporary chats. Chats in a project always go to that project.</small>
   </section>
   <section>
     <ul>

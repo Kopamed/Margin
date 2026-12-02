@@ -43,16 +43,46 @@
     return orgPromise;
   }
 
-  async function createConversation(name) {
+  // projectUuid: put the new chat in that Claude Project. If claude.ai refuses
+  // that (4xx), make it outside the project instead: an answer matters more than tidiness.
+  async function createConversation(name, { projectUuid } = {}) {
     const org = await getOrgId();
-    const uuid = crypto.randomUUID();
-    const conv = await fetch(`/api/organizations/${org}/chat_conversations`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ uuid, name }),
-    }).then(json);
-    return conv.uuid || uuid;
+    const make = (project) => {
+      const uuid = crypto.randomUUID();
+      return fetch(`/api/organizations/${org}/chat_conversations`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(project ? { uuid, name, project_uuid: project } : { uuid, name }),
+      })
+        .then(json)
+        .then((conv) => conv.uuid || uuid);
+    };
+    if (!projectUuid) return make(null);
+    try {
+      return await make(projectUuid);
+    } catch (e) {
+      if (e.status >= 400 && e.status < 500) return make(null);
+      throw e;
+    }
+  }
+
+  async function getConversation(uuid) {
+    const org = await getOrgId();
+    return fetch(`/api/organizations/${org}/chat_conversations/${uuid}`, { credentials: "include" }).then(json);
+  }
+
+  // The Claude Project a chat belongs to, as { uuid, name }, or null.
+  // Never throws: organising side chats must not get in the way of answers.
+  async function projectOf(uuid) {
+    try {
+      const conv = await getConversation(uuid);
+      const p = conv && typeof conv.project === "object" && conv.project ? conv.project : null;
+      const id = (conv && conv.project_uuid) || (p && p.uuid);
+      return id ? { uuid: String(id), name: (p && p.name) || null } : null;
+    } catch {
+      return null;
+    }
   }
 
   async function lastAssistantUuid(convId) {
@@ -153,5 +183,5 @@
     }).catch(() => {});
   }
 
-  window.MarginClaude = { getOrgId, createConversation, send, renameConversation, ROOT_PARENT };
+  window.MarginClaude = { getOrgId, createConversation, getConversation, projectOf, send, renameConversation, ROOT_PARENT };
 })();

@@ -63,11 +63,13 @@ for (const [t, s] of md) {
   else { const n = document.createElement(t); n.innerHTML = inl(s); el.appendChild(n); }
 }
 // A fresh chat (as in Margin's helper tab) starts empty.
-if (location.pathname.startsWith('/new')) document.getElementById('col').innerHTML = '';
-else history.replaceState(null, '', '/chat/11111111-2222-4333-8444-555555555555');
+// So does a project's page, whose composer starts a new chat in that project.
+if (/^\/(new|project\/)/.test(location.pathname)) document.getElementById('col').innerHTML = '';
+else if (!location.pathname.startsWith('/chat/')) history.replaceState(null, '', '/chat/11111111-2222-4333-8444-555555555555');
 // fake model for the composer: answers with a short streamed reply
 document.getElementById('send').onclick = () => {
   const box = document.querySelector('.ProseMirror'); const q = box.textContent; box.textContent = '';
+  if (location.pathname.startsWith('/project/')) history.replaceState(null, '', `/chat/${crypto.randomUUID()}`); // saved chat gets its own address
   const col = document.getElementById('col');
   const u = document.createElement('div'); u.setAttribute('data-margin-user', ''); u.textContent = q.slice(0, 60); col.appendChild(u);
   const w = document.createElement('div'); w.setAttribute('data-is-streaming', 'true');

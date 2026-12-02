@@ -2,7 +2,8 @@
 // ChatGPT has no usable private API (it needs browser challenge tokens), and
 // claude.ai's private API can change, so Margin can also ask the way you would:
 // in a real background tab of the same site, with your own login. On ChatGPT
-// that's a *temporary chat* (not saved to your history). This file is both
+// that's a *temporary chat* (not saved to your history) unless your chat is in a
+// project or you chose to keep side chats in your history. This file is both
 // sides: the helper tab types the question and reads the reply; the page you're
 // reading sends questions and gets answers.
 (() => {
@@ -114,7 +115,8 @@
       box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
     }
 
-    async function ask(id, prompt) {
+    // wantUrl: report the address of the chat we answered in, so you can open it later.
+    async function ask(id, prompt, wantUrl) {
       const box = await waitFor(composer, 20000);
       if (!box) return fail(id, `loading (is this browser logged in to ${NAME}?)`);
       const before = replies().length;
@@ -157,13 +159,15 @@
         } else if (text && !stopBtn() && Date.now() - stableSince > 1200) break;
       }
       if (!last) return fail(id, "reading the answer");
-      post({ id, text: last, done: true });
+      // The site moves a new saved chat to its own address (…/c/<id> or /chat/<id>) once it starts.
+      const chatUrl = wantUrl ? await waitFor(() => (/\/(c|chat)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null), 3000) : null;
+      post({ id, text: last, done: true, chatUrl });
     }
 
 
     chrome.runtime.onMessage.addListener((m) => {
       if (!m || m.type !== "gpt-do-ask") return;
-      busy = busy.then(() => ask(m.reqId, m.prompt)).catch((err) => post({ id: m.reqId, error: String(err) }));
+      busy = busy.then(() => ask(m.reqId, m.prompt, !!m.wantUrl)).catch((err) => post({ id: m.reqId, error: String(err) }));
     });
     waitFor(composer, 35000).then((ok) => chrome.runtime.sendMessage({ type: "gpt-ready", ok: !!ok }).catch(() => {}));
   }
@@ -181,24 +185,31 @@
       /* typing happened in the helper tab; nothing to do here */
     } else if (m.done) {
       waiting.delete(m.reqId);
-      w.resolve({ text: m.text });
+      w.resolve({ text: m.text, chatUrl: m.chatUrl || null });
     } else w.onText && w.onText(m.text);
   });
 
+  // The ChatGPT project this page is in ("g-p-<hash>-<slug>"), or null.
+  const gptProject = () => (IS_GPT && (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1]) || null;
+
   // prompt: what to send if the helper tab still holds this bubble's chat;
   // fullPrompt: everything Claude/ChatGPT needs if it has to start over.
-  function send({ key, prompt, fullPrompt, onText }) {
+  // project: ask inside this project (ChatGPT "g-p-…" or Claude project uuid);
+  // left out on ChatGPT, it's read from this page's address.
+  // Resolves to { text, chatUrl } (chatUrl is null for temporary chats).
+  function send({ key, prompt, fullPrompt, onText, project }) {
     const reqId = Math.random().toString(36).slice(2);
+    if (project === undefined) project = gptProject();
     return new Promise((resolve, reject) => {
       waiting.set(reqId, { onText, resolve, reject });
-      chrome.runtime.sendMessage({ type: "gpt-ask", reqId, key, prompt, fullPrompt }).catch((e) => {
+      chrome.runtime.sendMessage({ type: "gpt-ask", reqId, key, prompt, fullPrompt, project: project || null }).catch((e) => {
         waiting.delete(reqId);
         reject(new Error("Margin's background part isn't running. Reload the extension and this tab."));
       });
       setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error(`${NAME} took too long.`))), 300000);
     });
   }
-  const show = () => chrome.runtime.sendMessage({ type: "gpt-show" }).then((r) => !!(r && r.shown)).catch(() => false);
+  const show = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-show", project }).then((r) => !!(r && r.shown)).catch(() => false);
   const forget = (key) => chrome.runtime.sendMessage({ type: "gpt-forget", key }).catch(() => {});
 
   window.MarginHelper = { send, show, forget };

@@ -1,4 +1,4 @@
-// Toolbar popup: on/off per site, version and update notice, links.
+// Toolbar popup: on/off per site, ChatGPT history choice, version and update notice, links.
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { claude: true, chatgpt: true };
 
@@ -11,6 +11,12 @@ chrome.storage.local.get("enabled").then(({ enabled }) => {
       chrome.storage.local.set({ enabled: on });
     };
   }
+});
+
+// ChatGPT side chats: temporary (default) or saved in your history
+chrome.storage.local.get("saveGptHistory").then(({ saveGptHistory }) => {
+  $("saveGptHistory").checked = !!saveGptHistory;
+  $("saveGptHistory").onchange = () => chrome.storage.local.set({ saveGptHistory: $("saveGptHistory").checked });
 });
 
 chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {

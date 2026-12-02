@@ -1,6 +1,6 @@
 // Margin's background worker. When a site has to be asked "by hand" (always on
-// ChatGPT; on claude.ai only if its private API fails), it keeps one helper tab
-// of that site open next to your chat, with your own login, and passes
+// ChatGPT; on claude.ai only if its private API fails), it keeps a helper tab
+// of that site (one per project) open next to your chat, with your own login, and passes
 // questions to it and answers back. A real tab is used (not a hidden frame)
 // because these sites only behave normally as top-level pages.
 
@@ -9,8 +9,24 @@ const URLS = {
   claude: "https://claude.ai/new?incognito=true",
 };
 const siteOf = (sender) => (/^https:\/\/([a-z0-9-]+\.)*chatgpt\.com\//.test(sender.url || sender.origin + "/") ? "chatgpt" : "claude");
-// per site: which tab is the helper, and which bubble's chat it currently holds
-let state = { chatgpt: { workerTabId: null, heldKey: null }, claude: { workerTabId: null, heldKey: null } };
+// Only well-formed project ids get into a URL.
+const cleanProject = (site, p) => (typeof p === "string" && (site === "chatgpt" ? /^g-p-[a-z0-9-]{1,120}$/i : /^[0-9a-f-]{8,64}$/i).test(p) ? p : null);
+// One helper "slot" per site and project, so different projects never share a chat.
+const slotKey = (site, project) => (project ? `${site}:${project}` : site);
+const slotsOf = (site) => Object.entries(state).filter(([k]) => k === site || k.startsWith(site + ":")).map(([, st]) => st);
+// Where the helper asks: inside the same project as your chat if there is one;
+// otherwise a temporary chat, or (ChatGPT, if you chose so in the popup) a normal saved one.
+async function helperUrl(site, project) {
+  if (site === "chatgpt") {
+    if (project) return `https://chatgpt.com/g/${project}/project`;
+    const { saveGptHistory } = await chrome.storage.local.get("saveGptHistory").catch(() => ({}));
+    return saveGptHistory ? "https://chatgpt.com/" : URLS.chatgpt;
+  }
+  return project ? `https://claude.ai/project/${project}` : URLS.claude;
+}
+const isTemporary = (url) => /temporary-chat=true|incognito=true/.test(url || "");
+// per slot: which tab is the helper, which address it opened, and which bubble's chat it currently holds
+let state = { chatgpt: { workerTabId: null, heldKey: null, url: null }, claude: { workerTabId: null, heldKey: null, url: null } };
 const IDLE_MINUTES = 10;
 const ready = new Map(); // tabId -> { promise, resolve }
 let queue = Promise.resolve();
@@ -59,6 +75,7 @@ async function freshChat(st, url, originTab) {
     readyFor(tab.id);
   }
   st.heldKey = null;
+  st.url = url;
   saveState();
   const r = readyFor(st.workerTabId);
   const ok = await Promise.race([r.promise, new Promise((res) => setTimeout(() => res({ ok: false, timeout: true }), 40000))]);
@@ -73,9 +90,12 @@ function relay(tabId, msg) {
 async function ask(msg, originTab, site) {
   await loadState;
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES }); // pushed back on every question
-  const st = state[site];
-  const reuse = st.heldKey === msg.key && (await tabAlive(st.workerTabId));
-  if (!reuse) await freshChat(st, URLS[site], originTab);
+  const project = cleanProject(site, msg.project);
+  const slot = slotKey(site, project);
+  const st = (state[slot] = state[slot] || { workerTabId: null, heldKey: null, url: null });
+  const url = await helperUrl(site, project);
+  const reuse = st.heldKey === msg.key && st.url === url && (await tabAlive(st.workerTabId));
+  if (!reuse) await freshChat(st, url, originTab);
   const workerTabId = st.workerTabId;
   st.heldKey = msg.key;
   saveState();
@@ -83,7 +103,7 @@ async function ask(msg, originTab, site) {
   await new Promise((resolve) => {
     const listener = (m, sender) => {
       if (!sender.tab || sender.tab.id !== workerTabId || m.type !== "gpt-progress" || m.reqId !== msg.reqId) return;
-      relay(originTab.id, m);
+      relay(originTab.id, m.done && isTemporary(st.url) ? { ...m, chatUrl: null } : m);
       if (m.done || m.error) {
         chrome.runtime.onMessage.removeListener(listener);
         if (m.error) st.heldKey = null;
@@ -91,7 +111,7 @@ async function ask(msg, originTab, site) {
       }
     };
     chrome.runtime.onMessage.addListener(listener);
-    relay(workerTabId, { type: "gpt-do-ask", reqId: msg.reqId, prompt: reuse ? msg.prompt : msg.fullPrompt });
+    relay(workerTabId, { type: "gpt-do-ask", reqId: msg.reqId, prompt: reuse ? msg.prompt : msg.fullPrompt, wantUrl: !isTemporary(url) });
     setTimeout(() => {
       chrome.runtime.onMessage.removeListener(listener);
       resolve();
@@ -119,19 +139,25 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "gpt-show") {
     loadState.then(async () => {
-      const st = state[siteOf(sender)];
-      if (await tabAlive(st.workerTabId)) {
-        await chrome.tabs.update(st.workerTabId, { active: true });
-        reply({ shown: true });
-      } else reply({ shown: false });
+      // this page's project's helper tab first, else any helper tab of the site
+      const site = siteOf(sender);
+      const mine = state[slotKey(site, cleanProject(site, msg.project))];
+      for (const st of [mine, ...slotsOf(site)]) {
+        if (st && (await tabAlive(st.workerTabId))) {
+          await chrome.tabs.update(st.workerTabId, { active: true });
+          return reply({ shown: true });
+        }
+      }
+      reply({ shown: false });
     });
     return true;
   }
   if (msg.type === "gpt-forget") {
-    const st = state[siteOf(sender)];
-    if (st.heldKey === msg.key) {
-      st.heldKey = null;
-      saveState();
+    for (const st of slotsOf(siteOf(sender))) {
+      if (st.heldKey === msg.key) {
+        st.heldKey = null;
+        saveState();
+      }
     }
   }
 });

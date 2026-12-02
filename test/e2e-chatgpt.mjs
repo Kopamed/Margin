@@ -71,6 +71,7 @@ await S('.card .a:has-text("for even")').waitFor({ timeout: 60000 }).catch(async
 });
 ok(true, "answer came back from the hidden temporary chat");
 ok(frames.some((u) => u.includes("temporary-chat=true")), "asked in a temporary chat (not saved to history)");
+ok((await S(".card a.icon").count()) === 0, "no link to a temporary chat (it isn't saved anywhere)");
 const helper = ctx.pages().find((p) => p.url().includes("temporary-chat"));
 ok(!!helper && (await page.evaluate(() => document.visibilityState)) === "visible", "helper is a background tab; your chat tab stays in front");
 ok((await helper.evaluate(() => !!document.querySelector("margin-notes"))) === false, "no Margin UI inside the helper tab");

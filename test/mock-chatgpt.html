@@ -22,7 +22,7 @@ function addMsg(role, html) {
   if (role === 'assistant') { const m = document.createElement('div'); m.className = 'markdown prose'; m.innerHTML = html; d.appendChild(m); } else d.textContent = html;
   col.appendChild(d); return d;
 }
-if (location.pathname.startsWith('/c/')) {
+if (/\/c\//.test(location.pathname)) {
   addMsg('user', 'What is the Fourier series of a square wave?');
   addMsg('assistant', [
     '<p>Take the odd square wave $f(x) = 1$ on $(0, \\pi)$ and $-1$ on $(-\\pi, 0)$.</p>',
@@ -36,6 +36,11 @@ if (location.pathname.startsWith('/c/')) {
 document.getElementById('send').onclick = () => {
   const box = document.getElementById('prompt-textarea'); const q = box.textContent; box.textContent = '';
   addMsg('user', q.slice(0, 80));
+  // like ChatGPT: a new saved chat (home page or a project's page) moves to its own address
+  if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat')) {
+    const proj = (location.pathname.match(/^\/g\/g-p-[^/]+/) || [''])[0];
+    history.replaceState(null, '', `${proj}/c/${crypto.randomUUID()}`);
+  }
   if (/FAILME/.test(q)) { const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong while generating the response.'; document.body.appendChild(a); return; }
   const stop = document.createElement('button'); stop.dataset.testid = 'stop-button'; document.querySelector('form').appendChild(stop);
   const reply = /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
@@ -44,5 +49,4 @@ document.getElementById('send').onclick = () => {
   const msg = addMsg('assistant', ''); const md = msg.firstChild; let i = 0; const full = inl(reply);
   const t = setInterval(() => { i += 600; md.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { md.innerHTML = full; clearInterval(t); stop.remove(); } }, 80);
 };
-if (!location.pathname.startsWith('/c/') && !location.search.includes('temporary-chat')) history.replaceState(null, '', '/c/abcdef12-3456-7890-abcd-ef1234567890');
 </script></body></html>

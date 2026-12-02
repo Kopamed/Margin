@@ -28,6 +28,7 @@ node test/e2e.mjs                 # Claude, with a stand-in claude.ai
 node test/e2e.mjs --markup=unknown  # same, as if Claude renamed all its classes
 node test/e2e-chatgpt.mjs         # ChatGPT, with a stand-in chatgpt.com
 node test/e2e-claude-fallback.mjs # Claude's API "breaks": answers must still arrive
+node test/e2e-projects.mjs        # side chats go into the same Claude/ChatGPT project
 ```
 
 They run automatically on every pull request. No accounts are needed: everything runs against local stand-in pages.

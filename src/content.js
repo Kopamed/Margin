@@ -242,7 +242,7 @@ const __marginMain = () => {
     saveTimer = 0;
     if (!convKey) return;
     const { busy, error, ...rest } = store; // eslint-disable-line no-unused-vars
-    const data = { ...rest, sideConvId: store.sideConvId, notes: store.notes.map(({ busy, error, ...n }) => n) };
+    const data = { ...rest, sideConvId: store.sideConvId, sideProject: store.sideProject || null, notes: store.notes.map(({ busy, error, ...n }) => n) };
     try {
       if (data.notes.length || data.sideConvId) chrome.storage.local.set({ [storageKey(convKey)]: data }).catch(() => {});
       else chrome.storage.local.remove(storageKey(convKey)).catch(() => {});
@@ -566,7 +566,10 @@ const __marginMain = () => {
 
   async function ensureSideConversation() {
     if (store.sideConvId) return store.sideConvId;
-    store.sideConvId = await API.createConversation(`✎ Margin notes · ${site.title()}`.slice(0, 120));
+    // the side chat goes into the same Project as the chat you're studying [margin:projects]
+    const project = convKey ? await API.projectOf(convKey) : null;
+    store.sideConvId = await API.createConversation(`✎ Margin notes · ${site.title()}`.slice(0, 120), { projectUuid: project && project.uuid });
+    store.sideProject = project;
     saveSoon();
     return store.sideConvId;
   }
@@ -619,7 +622,8 @@ const __marginMain = () => {
     // If the helper tab no longer holds this bubble's chat, it starts over with everything.
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const fullPrompt = note.turns.length === 1 ? note.firstPrompt : `${note.firstPrompt || ""}\n\n${past}\n\nNow: ${prompt}`;
-    const res = await window.MarginHelper.send({ key: note.id, prompt: note.turns.length === 1 ? note.firstPrompt : prompt, fullPrompt, onText });
+    const project = IS_GPT ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : store.sideProject && store.sideProject.uuid;
+    const res = await window.MarginHelper.send({ key: note.id, prompt: note.turns.length === 1 ? note.firstPrompt : prompt, fullPrompt, onText, project: project || null });
     if (res && res.chatUrl) note.chatUrl = res.chatUrl;
     return res;
   }
@@ -690,7 +694,7 @@ const __marginMain = () => {
 
   // ---------- notes: one sticky note per question ----------
   const byId = (id) => store.notes.find((n) => n.id === id);
-  const sideChatUrl = (note) => note.chatUrl || (!IS_GPT && !note.viaHelper && store.sideConvId ? `/chat/${store.sideConvId}` : null);
+  const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (!IS_GPT && !note.viaHelper && store.sideConvId ? `/chat/${store.sideConvId}` : null);
 
   function turnsHtml(note) {
     return note.turns
@@ -799,7 +803,7 @@ const __marginMain = () => {
       </div>
       <div class="foot">
         <input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/>
-        ${link ? `<a class="icon" data-act="open" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}">↗</a>` : ""}
+        ${link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}">↗</a>` : ""}
         <button class="icon" data-act="copy" title="Copy this note">⧉</button>
       </div>
       <div class="grip" title="Drag to resize"></div>`;
