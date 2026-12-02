@@ -11,6 +11,9 @@ const __marginMain = () => {
   const ATOMIC_SEL = "pre, .katex-display, tr, blockquote";
   const MORE = ["Simpler", "More detail", "Give an example"]; // one-click follow-ups under an answer
   const QUICK = ["Why?", "Where does this come from?", "Explain more simply", "Show this step in detail"];
+  // Typing in Margin's own boxes stays there: the site must not see these events
+  // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
+  const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
 
   // ---------- claude.ai adapter (the only DOM knowledge about the host site) ----------
   const IS_GPT = /(^|\.)chatgpt\.com$|(^|\.)openai\.com$/.test(location.hostname);
@@ -243,18 +246,22 @@ const __marginMain = () => {
   // there next time you open this chat.
   let saveTimer = 0;
   let lastSaved = ""; // what this tab wrote last, so its own saves aren't mistaken for another tab's
-  function save() {
-    clearTimeout(saveTimer);
-    saveTimer = 0;
-    if (!convKey) return;
-    const data = { sideConvId: store.sideConvId, sideProject: store.sideProject || null, notes: store.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
+  // JSON with sorted keys: chrome.storage hands objects back with their keys sorted
+  const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+  function persist(key, s) {
+    const data = { sideConvId: s.sideConvId, sideProject: s.sideProject || null, notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
     try {
-      lastSaved = JSON.stringify(data);
-      if (data.notes.length || data.sideConvId) chrome.storage.local.set({ [storageKey(convKey)]: data }).catch(() => {});
-      else chrome.storage.local.remove(storageKey(convKey)).catch(() => {});
+      if (key === convKey) lastSaved = stable(data);
+      if (data.notes.length || data.sideConvId) chrome.storage.local.set({ [storageKey(key)]: data }).catch(() => {});
+      else chrome.storage.local.remove(storageKey(key)).catch(() => {});
     } catch {
       /* extension reloaded; ignore */
     }
+  }
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    if (convKey) persist(convKey, store);
   }
   const saveSoon = () => {
     clearTimeout(saveTimer);
@@ -342,7 +349,9 @@ const __marginMain = () => {
   const setS = (el, k, v) => {
     if (el.style[k] !== v) el.style[k] = v;
   };
-  const show = (el, on, how = "block") => setS(el, "display", on ? how : "none");
+  // Shown means the stylesheet's own display (cards are flex columns: an inline
+  // "block" would stop a resized card's body from scrolling and cut off its footer).
+  const show = (el, on) => setS(el, "display", on ? "" : "none");
 
   // ---------- anchors ----------
   const anchorCache = new Map(); // note id -> element
@@ -584,7 +593,7 @@ const __marginMain = () => {
         go(ta.value);
       } else if (e.key === "Escape") closeComposer();
     });
-    ["keypress", "keyup", "input"].forEach((t) => ta.addEventListener(t, (e) => e.stopPropagation()));
+    INPUT_EVENTS.forEach((t) => ta.addEventListener(t, (e) => e.stopPropagation()));
     card.style.zIndex = String(++zTop + 1000);
     clip.appendChild(card);
     ro.observe(card);
@@ -823,6 +832,8 @@ const __marginMain = () => {
   async function runTurn(note) {
     const turn = note.turns[note.turns.length - 1];
     const first = note.turns.length === 1;
+    const home = store;
+    const homeKey = convKey;
     note.busy = true;
     note.error = null;
     renderNote(note);
@@ -854,8 +865,27 @@ const __marginMain = () => {
       note.error = explain(e);
     }
     note.busy = false;
+    if (store !== home) return finishedElsewhere(note, homeKey);
     renderNote(note);
     saveSoon();
+  }
+  // You switched to another chat while this answer was arriving: save it with
+  // the chat it belongs to (and show it, if you've come back to that chat).
+  async function finishedElsewhere(note, key) {
+    if (!key) return;
+    const done = { turns: note.turns, lastUuid: note.lastUuid, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error };
+    const here = convKey === key && byId(note.id);
+    if (here) {
+      Object.assign(here, done);
+      renderNote(here);
+      return saveSoon();
+    }
+    const s = await load(key);
+    const n = s.notes.find((x) => x.id === note.id);
+    if (!n) return; // deleted meanwhile
+    if (convKey === key && byId(note.id)) return finishedElsewhere(note, key); // came back while loading
+    Object.assign(n, done);
+    persist(key, s);
   }
 
   const isDeadContext = (e) => /context invalidated|Extension context|Receiving end does not exist|background part isn't running/i.test(String(e && e.message));
@@ -907,6 +937,13 @@ const __marginMain = () => {
     // One set of listeners per card; buttons say what they do with data-act.
     card.addEventListener("click", (e) => onCardClick(e, byId(card.dataset.id), rec));
     card.addEventListener("pointerdown", (e) => onCardPointerDown(e, byId(card.dataset.id), rec));
+    // The pop-in and flash animations play once. Without this they replay whenever
+    // the card is shown again or a drag ends (the animation property changes back).
+    card.addEventListener("animationend", (e) => {
+      if (e.target !== card) return;
+      if (e.animationName === "pop") card.classList.add("seen");
+      if (e.animationName === "flash") card.classList.remove("flash");
+    });
     card.addEventListener("dblclick", (e) => {
       const n = byId(card.dataset.id);
       if (n && e.target.closest(".head") && !e.target.closest("button") && n.mode !== "dock") dock(n);
@@ -922,7 +959,7 @@ const __marginMain = () => {
         followUp(n, q);
       } else if (e.key === "Escape") input.blur();
     });
-    ["keypress", "keyup", "input"].forEach((t) => card.addEventListener(t, (e) => e.target.closest && e.target.closest("input, textarea") && e.stopPropagation()));
+    INPUT_EVENTS.forEach((t) => card.addEventListener(t, (e) => e.target.closest && e.target.closest("input, textarea") && e.stopPropagation()));
     return rec;
   }
 
@@ -1023,6 +1060,12 @@ const __marginMain = () => {
     if (rec.justDragged && act === "fold") return;
     switch (act) {
       case "fold":
+        // The first click of a double-click re-renders the header, so the browser
+        // never sends a dblclick: treat the second click on the title as one.
+        if (e.detail === 2 && note.mode !== "dock") {
+          note.state = note.state === "open" ? "folded" : "open"; // undo the first click
+          return dock(note);
+        }
         note.state = note.state === "open" ? "folded" : "open";
         break;
       case "color":
@@ -1110,10 +1153,11 @@ const __marginMain = () => {
     saveSoon();
     schedule();
     barSoon();
+    const key = convKey;
     toast("Note deleted.", 6000, {
       label: "Undo",
       run: () => {
-        if (store.notes.includes(note)) return;
+        if (convKey !== key || byId(note.id)) return; // you've moved on to another chat
         store.notes.splice(Math.min(idx, store.notes.length), 0, note);
         renderNote(note);
         saveSoon();
@@ -1142,9 +1186,14 @@ const __marginMain = () => {
       saveSoon();
     };
     const r = dotEl.getBoundingClientRect();
-    Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 6, innerWidth - 230))}px`, top: `${r.bottom + 6}px` });
     root.appendChild(palette);
+    // below the dot, or above it when there's no room at the bottom of the screen
+    const ph = palette.offsetHeight;
+    const top = r.bottom + 6 + ph > innerHeight - 8 ? Math.max(8, r.top - 6 - ph) : r.bottom + 6;
+    Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 6, innerWidth - palette.offsetWidth - 8))}px`, top: `${top}px` });
   }
+  // the palette doesn't follow its note, so it goes away when the page scrolls
+  addEventListener("scroll", () => palette && closePalette(), { capture: true, passive: true });
   window.addEventListener(
     "pointerdown",
     (e) => {
@@ -1201,10 +1250,12 @@ const __marginMain = () => {
       removeEventListener("pointercancel", up, true);
       if (!moved) return;
       drag = null;
+      // Measure before removing the drag classes: that can restart the card's
+      // pop-in animation, whose scale would skew the saved position and size.
+      const r = card.getBoundingClientRect();
       card.classList.remove("dragging", "resizing");
       rec.justDragged = true;
       setTimeout(() => (rec.justDragged = false), 0);
-      const r = card.getBoundingClientRect();
       if (kind === "move") {
         if (note.mode === "pin") note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
         else if (!toFree(note, r)) {
@@ -1328,7 +1379,8 @@ const __marginMain = () => {
   // Tidy up: every note goes back next to its line, folded, except the newest.
   function tidy() {
     if (!store.notes.length) return;
-    const before = store.notes.map((n) => ({ n, mode: n.mode, off: n.off, scr: n.scr, w: n.w, h: n.h, expanded: n.expanded, state: n.state }));
+    const key = convKey;
+    const before = store.notes.map((n) => ({ id: n.id, mode: n.mode, off: n.off, scr: n.scr, w: n.w, h: n.h, expanded: n.expanded, state: n.state }));
     const newest = store.notes.reduce((a, b) => ((b.createdAt || 0) >= (a.createdAt || 0) ? b : a));
     for (const n of store.notes) {
       n.mode = "dock";
@@ -1341,7 +1393,8 @@ const __marginMain = () => {
     toast("Tidied up: notes are back next to their lines.", 6000, {
       label: "Undo",
       run: () => {
-        for (const b of before) Object.assign(b.n, { mode: b.mode, off: b.off, scr: b.scr, w: b.w, h: b.h, expanded: b.expanded, state: b.state });
+        if (convKey !== key) return;
+        for (const { id, ...was } of before) if (byId(id)) Object.assign(byId(id), was);
         store.notes.forEach((n) => renderNote(n));
         saveSoon();
       },
@@ -1492,8 +1545,8 @@ const __marginMain = () => {
         if (it.composer) top = Math.min(top, vpBottom - hgt - 12);
         lastBottom = top + hgt;
         const visible = top < vpBottom + 200 && top + hgt > vpTop - 200;
-        show(card, visible || it.composer);
-        if (!visible && !it.composer) continue;
+        show(card, visible || it.composer || dragging); // (a note you're dragging stays visible while the page scrolls)
+        if (!visible && !it.composer && !dragging) continue;
         if (!dragging) {
           setS(card, "width", `${Math.round(w)}px`);
           setS(card, "left", `${Math.round(gutterX)}px`);
@@ -1504,7 +1557,7 @@ const __marginMain = () => {
         // narrow: open notes sit in a gap under their line; folded ones are a numbered pin
         const open = it.composer || note.state === "open";
         if (rec.pin) {
-          show(rec.pin, true, "flex");
+          show(rec.pin, true);
           setS(rec.pin, "left", `${Math.round(Math.min(mr.right + 8, innerWidth - 26))}px`);
           setS(rec.pin, "top", `${Math.round(r.top + Math.min(r.height, 26) / 2 - 10)}px`);
         }
@@ -1516,20 +1569,27 @@ const __marginMain = () => {
       }
     }
     // inline mode: one spacer under each line that has open notes
+    // (all spacer heights are written first and read back together, so the
+    // browser lays the page out once per frame instead of once per spacer)
     const used = new Set();
+    const inline = [];
     for (const [el, its] of groups) {
       const sp = spacerFor(el);
       used.add(sp);
-      const mr = its[0].mr;
-      const w = Math.min(mr.width, 620);
-      let total = 0;
+      const w = Math.min(its[0].mr.width, 620) - 20;
       const hs = its.map((it) => {
-        setS(it.rec.card, "width", `${Math.round(w - 20)}px`);
+        // a size you dragged to is kept (up to the column's width); not while you're dragging it
+        if (!(drag && drag.rec === it.rec && drag.kind === "resize")) setS(it.rec.card, "width", `${Math.round(Math.min(it.note.w || w, w))}px`);
         return heightOf(it.rec.card);
       });
       const want = `${hs.reduce((a, b) => a + b + 10, 0) + 6}px`;
       if (sp.style.height !== want) sp.style.height = want;
-      const sr = sp.getBoundingClientRect();
+      inline.push({ sp, its, hs });
+    }
+    for (const g of inline) g.sr = g.sp.getBoundingClientRect();
+    for (const { its, hs, sr } of inline) {
+      const mr = its[0].mr;
+      let total = 0;
       its.forEach((it, i) => {
         const top = sr.top + 6 + total;
         if (!(drag && drag.rec === it.rec)) {
@@ -1583,7 +1643,7 @@ const __marginMain = () => {
     // minimized notes: just a numbered pin at their line
     for (const it of pins) {
       const { rec, r, mr } = it;
-      show(rec.pin, it.onScreen, "flex");
+      show(rec.pin, it.onScreen);
       if (!it.onScreen) continue;
       setS(rec.pin, "left", `${Math.round(Math.min(mr.right + 8, innerWidth - 26))}px`);
       setS(rec.pin, "top", `${Math.round(r.top + Math.min(r.height, 26) / 2 - 10)}px`);
@@ -1763,6 +1823,7 @@ const __marginMain = () => {
     convKey = k;
     closeComposer();
     closePalette();
+    root.querySelectorAll(".toast").forEach((t) => t.remove()); // its Undo belongs to the chat you left
     for (const id of [...live.keys()]) destroyRec(id);
     anchorCache.clear();
     anchorMiss.clear();
@@ -1782,7 +1843,7 @@ const __marginMain = () => {
   // Another tab of the same chat changed its notes: pick them up when you come back.
   chrome.storage.onChanged.addListener((ch, area) => {
     const c = area === "local" && convKey && ch[storageKey(convKey)];
-    if (!c || saveTimer || JSON.stringify(c.newValue || { sideConvId: null, sideProject: null, notes: [] }) === lastSaved) return;
+    if (!c || saveTimer || stable(c.newValue || { sideConvId: null, sideProject: null, notes: [] }) === lastSaved) return;
     if (document.hasFocus() || store.notes.some((n) => n.busy)) return;
     convKey = null; // forces a reload of this chat's notes
     onRoute();

@@ -40,11 +40,13 @@ svg.wires circle { opacity: .9; }
   position: absolute; pointer-events: auto; background: var(--paper); border: 1px solid var(--line);
   border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; border-top: 3px solid var(--accent);
   animation: pop .16s ease-out; display: flex; flex-direction: column; z-index: 1;
+  box-sizing: border-box; /* sizes are measured with getBoundingClientRect and saved as is */
 }
 @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
 .card.free { box-shadow: 0 10px 30px rgba(40,30,10,.16), 0 1px 3px rgba(40,30,10,.08); }
 .card.pinned { border-top-width: 4px; box-shadow: 0 12px 34px rgba(40,30,10,.2), 0 1px 3px rgba(40,30,10,.1); }
 .dark .card.free, .dark .card.pinned { box-shadow: 0 12px 34px rgba(0,0,0,.55), 0 1px 3px rgba(0,0,0,.3); }
+.card.seen { animation: none; }
 .card.dragging { cursor: grabbing; box-shadow: 0 18px 44px rgba(40,30,10,.26); opacity: .97; animation: none; }
 .card.dragging, .card.resizing { user-select: none; }
 .card.flash { animation: flash 1.1s ease-out; }
@@ -74,7 +76,11 @@ svg.wires circle { opacity: .9; }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer;
 }
 .quote b { color: var(--accent); font-weight: 600; }
-.body .quote { padding: 0 0 6px; margin-bottom: 6px; }
+/* no bottom padding on a line-clamped box: the clipped third line would show through it */
+.body .quote { padding: 0; margin-bottom: 6px; border-bottom: 0; }
+.body .quote + .turns { border-top: 1px dashed var(--line); padding-top: 6px; }
+.card.composer > .quote { padding-bottom: 0; margin-bottom: 6px; border-bottom: 0; }
+.card.composer > .compose { border-top: 1px dashed var(--line); }
 .body .quote:hover { color: var(--ink); }
 .grip {
   position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none;

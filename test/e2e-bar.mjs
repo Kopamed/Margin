@@ -73,7 +73,7 @@ await pill.click();
 await page.waitForTimeout(250);
 ok(await tray.isVisible(), "tray opens on pill click");
 ok((await pill.getAttribute("aria-expanded")) === "true", "pill aria-expanded=true when open");
-await page.locator(".mb-close").click();
+await page.locator(".mb-close:not(.mb-gear)").click();
 await page.waitForTimeout(250);
 ok(!(await tray.isVisible()), "close (▾) button closes");
 await pill.click();
