@@ -442,6 +442,7 @@ const __marginMain = () => {
     clip.appendChild(card);
     composer = { lineEl, msg, quote, card, accent };
     schedule();
+    ta.focus();
     setTimeout(() => ta.focus(), 0);
   }
 

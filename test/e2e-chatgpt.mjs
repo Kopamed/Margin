@@ -59,6 +59,7 @@ ok((await S(".hover-mark.on").count()) === 1, "hovering a ChatGPT line highlight
 const markBox = await S(".hover-mark").boundingBox();
 ok(markBox.x > 260, `highlight sits on the answer, not the sidebar (x=${Math.round(markBox.x)})`);
 await page.mouse.dblclick(b.x + 100, b.y + b.height / 2);
+await S(".compose textarea").waitFor();
 await page.keyboard.type("Why do only odd n survive?");
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("for even")').waitFor({ timeout: 60000 }).catch(async (e) => {
@@ -113,6 +114,7 @@ const b2 = await line2.boundingBox();
 await page.mouse.move(b2.x + 60, b2.y + b2.height / 2, { steps: 5 });
 await page.waitForTimeout(400);
 await page.mouse.dblclick(b2.x + 60, b2.y + b2.height / 2);
+await S(".compose textarea").waitFor();
 await page.waitForTimeout(200);
 await page.keyboard.type("FAILME please");
 await page.keyboard.press("Enter");
