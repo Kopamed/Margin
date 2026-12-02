@@ -627,6 +627,8 @@ const __marginMain = () => {
   // a colour per note by clicking its dot. With it off, every note is drawn the same.
   const nextColor = () => COLORS[0];
   function openComposer(lineEl, msg, quote) {
+    // claude.ai: fetch what the question will need while you type it
+    if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) API.warm(convKey);
     if (!welcomed) doneWelcome(); // you found it
     closeComposer();
     hoverMark.classList.remove("on");
@@ -865,6 +867,8 @@ const __marginMain = () => {
     focusedId = note.id;
     note.busy = true;
     renderNote(note);
+    // the side chat is set up at the same time as the conversation is gathered
+    if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
     const { doc, domCount } = await conversationFor(at.msg);
     note.domCount = domCount;
     makeContext(note, doc);

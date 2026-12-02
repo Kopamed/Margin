@@ -1,22 +1,22 @@
 {
   "idle, long chat, no notes": {
-    "scriptMsPerSec": 0.3,
+    "scriptMsPerSec": 0.6,
     "layoutMsPerSec": 0,
     "styleMsPerSec": 0
   },
   "main chat streaming, long chat, no notes": {
-    "scriptMsPerSec": 12,
-    "layoutMsPerSec": 4.5,
+    "scriptMsPerSec": 8.7,
+    "layoutMsPerSec": 1.9,
     "styleMsPerSec": 0
   },
   "idle, long chat, 3 notes on visible lines": {
-    "scriptMsPerSec": 0.4,
+    "scriptMsPerSec": 0.3,
     "layoutMsPerSec": 0,
     "styleMsPerSec": 0
   },
   "main chat streaming, long chat, 3 notes on visible lines": {
-    "scriptMsPerSec": 17.5,
-    "layoutMsPerSec": 6,
+    "scriptMsPerSec": 12.6,
+    "layoutMsPerSec": 4,
     "styleMsPerSec": 0.1
   },
   "idle, long chat, 3 orphaned notes (line gone)": {
@@ -25,22 +25,22 @@
     "styleMsPerSec": 0
   },
   "main chat streaming, long chat, 3 orphaned notes (line gone)": {
-    "scriptMsPerSec": 14.1,
-    "layoutMsPerSec": 3.3,
+    "scriptMsPerSec": 12.6,
+    "layoutMsPerSec": 2.5,
     "styleMsPerSec": 0
   },
   "note answer streaming (long, math-heavy)": {
-    "scriptMsPerSec": 9,
-    "layoutMsPerSec": 6.2,
+    "scriptMsPerSec": 7.4,
+    "layoutMsPerSec": 9,
     "styleMsPerSec": 3.5
   },
   "follow-up streaming (2nd long turn in same note)": {
-    "scriptMsPerSec": 10.2,
-    "layoutMsPerSec": 13.2,
-    "styleMsPerSec": 6.3
+    "scriptMsPerSec": 9.7,
+    "layoutMsPerSec": 12.6,
+    "styleMsPerSec": 6.9
   },
   "Enter -> question sent, small chat (1 answer)": {
-    "ms": 63,
+    "ms": 62,
     "requestBytes": 2082
   },
   "Enter -> follow-up sent, small chat (1 answer)": {
@@ -48,11 +48,11 @@
     "requestBytes": 231
   },
   "Enter -> question sent, long chat (120 answers x 30 lines)": {
-    "ms": 967,
+    "ms": 242,
     "requestBytes": 126350
   },
   "Enter -> follow-up sent, long chat (120 answers x 30 lines)": {
-    "ms": 48,
+    "ms": 53,
     "requestBytes": 231
   }
 }

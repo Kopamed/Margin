@@ -76,7 +76,9 @@
   // Never throws: organising side chats must not get in the way of answers.
   async function projectOf(uuid) {
     try {
-      const conv = await getConversation(uuid);
+      // the full chat (usually already fetched while you typed) carries its project too
+      let conv = await fullConv(uuid).catch(() => null);
+      if (!conv || !("project_uuid" in conv || "project" in conv)) conv = await getConversation(uuid);
       const p = conv && typeof conv.project === "object" && conv.project ? conv.project : null;
       const id = (conv && conv.project_uuid) || (p && p.uuid);
       return id ? { uuid: String(id), name: (p && p.name) || null } : null;
@@ -182,9 +184,27 @@
 
   // The whole conversation as claude.ai stores it (the branch you're looking at),
   // including the text of files you attached: [{ role, text, files: [{ name, text }] }].
+  // The whole chat, fetched once and reused for a few seconds (the transcript and
+  // the project both come from it, and warm() starts it while you type your question).
+  const convCache = new Map(); // uuid -> { at, promise }
+  function fullConv(uuid) {
+    const c = convCache.get(uuid);
+    if (c && Date.now() - c.at < 15000) return c.promise;
+    const promise = getOrgId()
+      .then((org) => fetch(`/api/organizations/${org}/chat_conversations/${uuid}?tree=True&rendering_mode=messages&render_all_tools=true`, { credentials: "include" }))
+      .then(json);
+    promise.catch(() => convCache.delete(uuid));
+    convCache.set(uuid, { at: Date.now(), promise });
+    return promise;
+  }
+  // Get ready for a question about this chat (called when the question box opens).
+  function warm(uuid) {
+    getOrgId().catch(() => {});
+    if (uuid) fullConv(uuid).catch(() => {});
+  }
+
   async function transcript(uuid) {
-    const org = await getOrgId();
-    const conv = await fetch(`/api/organizations/${org}/chat_conversations/${uuid}?tree=True&rendering_mode=messages&render_all_tools=true`, { credentials: "include" }).then(json);
+    const conv = await fullConv(uuid);
     const all = conv.chat_messages || [];
     const byId = new Map(all.map((m) => [m.uuid, m]));
     let branch = [];
@@ -212,5 +232,5 @@
     }).catch(() => {});
   }
 
-  window.MarginClaude = { getOrgId, createConversation, getConversation, projectOf, transcript, send, renameConversation, ROOT_PARENT };
+  window.MarginClaude = { getOrgId, createConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
 })();
